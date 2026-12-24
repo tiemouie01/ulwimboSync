@@ -44,7 +44,7 @@ async function signIn(clientId: string) {
       if (req.method !== "GET" || code === null)
         return new Response("Invalid callback", { status: 400 });
       resolve(code);
-      return new Response("Return to Musync in your terminal.", {
+      return new Response("Return to Musync. You can close this tab.", {
         headers: {
           "Cache-Control": "no-store",
           "Referrer-Policy": "no-referrer",
@@ -54,7 +54,7 @@ async function signIn(clientId: string) {
   });
   const timeout = setTimeout(() => resolve(""), 180_000);
   try {
-    console.log(
+    console.error(
       "Complete Spotify sign-in in your browser within three minutes.",
     );
     if (await Bun.spawn(["/usr/bin/open", auth.url]).exited)

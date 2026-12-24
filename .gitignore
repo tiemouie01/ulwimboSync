@@ -6,3 +6,4 @@ target/
 .env*
 *.log
 .musync/
+/apps/desktop/src-tauri/binaries/

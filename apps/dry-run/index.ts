@@ -1,6 +1,6 @@
 import { RateLimit, checkCooldown, saveCooldown } from "./cooldown";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { snapshotName } from "./snapshot";
 import { match, type Track } from "./match";
 import { plan, revisions, type SavedRow } from "./plan";
 import { connect } from "./spotify";
@@ -44,11 +44,7 @@ async function run() {
     });
   }
   const clientId = process.env.SPOTIFY_CLIENT_ID?.trim() ?? "";
-  const digest = createHash("sha256")
-    .update(JSON.stringify([clientId, tracks]))
-    .digest("hex")
-    .slice(0, 24);
-  const file = ".musync/" + digest + (recheck ? ".recheck.jsonl" : ".jsonl");
+  const file = ".musync/" + snapshotName(clientId,tracks,!!recheck);
   const done = new Set<string>();
   const counts: Record<string, number> = { likely: 0, review: 0, unmatched: 0 };
   function record(row: { results: { track: Track; status: string }[] }) {
