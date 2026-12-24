@@ -1,0 +1,206 @@
+.matches {
+  padding: 32px clamp(20px, 3.5vw, 48px);
+  container-type: inline-size;
+}
+.matches header {
+  margin-bottom: 20px;
+}
+.eyebrow,
+.headings {
+  font-size: 11px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: #60786d;
+}
+.eyebrow {
+  margin-bottom: 6px;
+}
+.matches button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.matches .connect,
+.filters button[aria-pressed="true"],
+.candidate button[aria-pressed="true"] {
+  background: #163b34;
+  color: #f1ffe8;
+}
+.matches .connect:hover {
+  background: #24584c;
+}
+.controls,
+.runState,
+.reportBar,
+.candidate,
+.count,
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.controls {
+  padding: 16px;
+  background: #edf4ea;
+  border: 1px solid #dce6d8;
+  border-radius: 14px;
+  flex-wrap: wrap;
+}
+.runState {
+  font-weight: 550;
+  line-height: 1.55;
+  margin-right: auto;
+}
+.runState svg {
+  width: 19px;
+}
+.matches small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+.controls button,
+.candidate button {
+  background: white;
+  padding: 9px 11px;
+  font-size: 13px;
+}
+.controls button:enabled:hover,
+.candidate button:hover {
+  background: #d5efbf;
+  color: #163b34;
+}
+.reportBar {
+  margin: 20px 0 12px;
+  justify-content: space-between;
+}
+.reportBar button {
+  padding: 8px;
+  background: transparent;
+}
+.reportBar select {
+  border: 0;
+  background: none;
+  color: #294b40;
+  font: inherit;
+  font-weight: 550;
+  max-width: 85%;
+}
+.filters {
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.filters button {
+  flex: auto;
+  justify-content: center;
+  padding: 10px 8px;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.filters em {
+  font-style: normal;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.filters button[aria-pressed="true"] em {
+  color: #c4f896;
+}
+.matchRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 145px 90px;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 12px 10px;
+  border-bottom: 1px solid #e4ebe3;
+}
+.headings {
+  position: sticky;
+  top: -1px;
+  background: #fcfdf9;
+  padding-top: 20px;
+}
+.headings span:last-child {
+  text-align: right;
+}
+.song {
+  border-radius: 0;
+  background: transparent;
+}
+.song:hover,
+.song[aria-expanded="true"] {
+  background: #f1f6ed;
+}
+.song[aria-expanded="true"] .count svg:last-child {
+  transform: rotate(180deg);
+}
+.song div span,
+.count {
+  display: block;
+  color: #63766d;
+  font-size: 13px;
+}
+.count {
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.tag {
+  justify-self: start;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 550;
+  background: #ecefec;
+  color: #596560;
+}
+.likely {
+  color: #206444;
+  background: #e1f3e4;
+}
+.review {
+  color: #87510a;
+  background: #fff1d9;
+}
+.detail {
+  padding: 16px;
+  background: #f4f8f0;
+  line-height: 1.6;
+  border-radius: 0 0 12px 12px;
+  font-size: 13px;
+}
+.detail b {
+  white-space: normal;
+}
+.candidate {
+  margin-top: 10px;
+}
+.candidate button:last-child {
+  margin-left: auto;
+  flex: none;
+}
+.candidate button:first-child {
+  flex: none;
+}
+@container (max-width:600px) {
+  .matchRow {
+    grid-template-columns: minmax(0, 1fr) 103px 78px;
+    padding-inline: 2px;
+  }
+  .runState {
+    width: 100%;
+  }
+  .matches header {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .matches header button {
+    margin-left: 0;
+  }
+  .filters button {
+    font-size: 12px;
+  }
+}

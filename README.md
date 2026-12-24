@@ -1,6 +1,14 @@
 # Musync
 
-A read-only macOS library browser. Select a playlist, search by song, artist or album, and refresh after changes in Music. The app holds metadata in memory. The desktop app has no database, playback or library write commands. The separate dry-run CLI can search Spotify.
+A macOS app for browsing Apple Music and reviewing read-only Spotify catalogue matches. Neither library is modified.
+
+## Review in Musync
+
+Open **Spotify matches** to review saved reports offline. Filter by outcome, search for an Apple song and expand a row. Numbered buttons open Spotify track pages in your default browser. Older reports contain only ranked links. New reports also show comparison details. **Pick locally** records a preferred candidate for that Apple track in this app's webview storage. **Undo pick** removes it. Picks do not change report classifications, affect future searches or sync to either service.
+
+Configure the public client ID as described below and restart Musync. **Connect Spotify** opens browser sign-in. The packaged helper keeps credentials in memory until disconnect or quit. Disconnect ends the local session. **Start dry run** reads current favourites and resumes the matching snapshot. **Recheck** runs updated queries for unresolved tracks in a separate report. **Pause** lets an in-flight search finish. Searches stay disabled during a cooldown.
+
+Local builds share the checkout's ignored `.musync/` folder and `.env` with the CLI. Use one runner at a time. The helper is compiled with Bun during the native build and adds roughly 57 MiB to the Mac app. If the original checkout is unavailable, the app uses its application data folder and reads the client ID from the environment.
 
 ## Run locally
 

@@ -1,10 +1,25 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { AudioLines, Clock3, Heart, ListMusic, RefreshCw, Search } from "lucide-react";
+import {
+  AudioLines,
+  Clock3,
+  Heart,
+  ListMusic,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import "./style.css";
+import { Matches } from "./Matches";
+import { ListChecks } from "lucide-react";
 
-type Track = { id: string; title: string; artist: string; album: string; seconds: number };
+type Track = {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  seconds: number;
+};
 type Snapshot = {
   playlists: { id: string; name: string }[];
   selected: string;
@@ -19,6 +34,7 @@ function duration(seconds: number) {
 }
 
 function Library() {
+  const [review, setReview] = useState(true);
   const [data, setData] = useState<Snapshot>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -31,7 +47,10 @@ function Library() {
     setBusy(true);
     setError("");
     try {
-      if (!isTauri()) throw Error("Open Musync with bun run dev from the repository root to access Music.");
+      if (!isTauri())
+        throw Error(
+          "Open Musync with bun run dev from the repository root to access Music.",
+        );
       const result = await invoke<Snapshot>("read_library", { selected: id });
       setData(result);
       setQuery("");
@@ -43,54 +62,141 @@ function Library() {
       setBusy(false);
     }
   }
-  useEffect(() => { void load("favourites"); }, []);
+  useEffect(() => {
+    void load("favourites");
+  }, []);
 
-  const playlists = data?.playlists.filter(p => p.id !== data.favouriteId) ?? [];
+  const playlists =
+    data?.playlists.filter((p) => p.id !== data.favouriteId) ?? [];
   const filter = query.trim().toLowerCase();
-  const tracks = data?.tracks.filter(t => [t.title, t.artist, t.album]
-    .some(field => field.toLowerCase().includes(filter))) ?? [];
+  const tracks =
+    data?.tracks.filter((t) =>
+      [t.title, t.artist, t.album].some((field) =>
+        field.toLowerCase().includes(filter),
+      ),
+    ) ?? [];
 
-  return <>
-    <aside>
-      <strong><AudioLines size={26}/> Musync</strong>
-      <nav>
-        <button aria-current={favourite} disabled={busy} onClick={() => load("favourites")}>
-          <Heart fill="currentColor"/> Favourites
-        </button>
-        <h2>Playlists · {playlists.length}</h2>
-        {playlists.map(p => <button key={p.id} aria-current={selected === p.id}
-          disabled={busy} onClick={() => load(p.id)} title={p.name}>
-          <ListMusic/><span>{p.name}</span>
-        </button>)}
-      </nav>
-      <footer>Apple Music · Read only</footer>
-    </aside>
-    <main aria-busy={busy}>
-      <header>
-        <div className="badge">{favourite ? <Heart fill="currentColor"/> : <ListMusic/>}</div>
-        <div><h1>{data?.source ?? "Apple Music"}</h1>
-          <small role="status">{busy ? "Reading Music…" : data && data.tracks.length.toLocaleString() + " tracks"}</small>
-        </div>
-        <button disabled={busy} onClick={() => load(selected)}><RefreshCw/>Refresh</button>
-      </header>
-      {error && <p role="alert">{error}</p>}
-      {data && <>
-        {favourite && !data.favouriteId && <p>Showing flagged library tracks only. Choose your favourites playlist in the sidebar for the full list.</p>}
-        <label><Search/><input type="search" placeholder="Search songs, artists or albums" aria-label="Search tracks"
-          value={query} onChange={e => {setQuery(e.target.value); setLimit(100);}}/></label>
-        <table>
-          <thead><tr><th>#</th><th>Song</th><th>Album</th><th aria-label="Duration"><Clock3/></th></tr></thead>
-          <tbody>{tracks.slice(0, limit).map((t, i) =>
-            <tr key={t.id + "-" + i}>
-              <td>{i+1}</td><td><b>{t.title}</b><span>{t.artist}</span></td>
-              <td title={t.album}>{t.album}</td><td>{duration(t.seconds)}</td>
-            </tr>)}</tbody>
-        </table>
-        {!tracks.length && <p>{filter ? "No matching tracks." : "This playlist is empty."}</p>}
-        {tracks.length > limit && <button onClick={() => setLimit(limit + 100)}>Show more · {tracks.length - limit} remaining</button>}
-      </>}
-    </main>
-  </>;
+  return (
+    <>
+      <aside>
+        <strong>
+          <AudioLines size={26} /> Musync
+        </strong>
+        <nav>
+          <button
+            aria-current={!review && favourite}
+            disabled={busy}
+            onClick={() => {
+              setReview(false);
+              void load("favourites");
+            }}
+          >
+            <Heart fill="currentColor" /> Favourites
+          </button>
+          <button aria-current={review} onClick={() => setReview(true)}>
+            <ListChecks />
+            Spotify matches
+          </button>
+          <h2>Playlists · {playlists.length}</h2>
+          {playlists.map((p) => (
+            <button
+              key={p.id}
+              aria-current={!review && selected === p.id}
+              disabled={busy}
+              onClick={() => {
+                setReview(false);
+                void load(p.id);
+              }}
+              title={p.name}
+            >
+              <ListMusic />
+              <span>{p.name}</span>
+            </button>
+          ))}
+        </nav>
+        <footer>Local library · Read only</footer>
+      </aside>
+      <Matches visible={review} />
+      <main hidden={review} aria-busy={busy}>
+        <header>
+          <div className="badge">
+            {favourite ? <Heart fill="currentColor" /> : <ListMusic />}
+          </div>
+          <div>
+            <h1>{data?.source ?? "Apple Music"}</h1>
+            <small role="status">
+              {busy
+                ? "Reading Music…"
+                : data && data.tracks.length.toLocaleString() + " tracks"}
+            </small>
+          </div>
+          <button disabled={busy} onClick={() => load(selected)}>
+            <RefreshCw />
+            Refresh
+          </button>
+        </header>
+        {error && <p role="alert">{error}</p>}
+        {data && (
+          <>
+            {favourite && !data.favouriteId && (
+              <p>
+                Showing flagged library tracks only. Choose your favourites
+                playlist in the sidebar for the full list.
+              </p>
+            )}
+            <label>
+              <Search />
+              <input
+                type="search"
+                placeholder="Search songs, artists or albums"
+                aria-label="Search tracks"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setLimit(100);
+                }}
+              />
+            </label>
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Song</th>
+                  <th>Album</th>
+                  <th aria-label="Duration">
+                    <Clock3 />
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {tracks.slice(0, limit).map((t, i) => (
+                  <tr key={t.id + "-" + i}>
+                    <td>{i + 1}</td>
+                    <td>
+                      <b>{t.title}</b>
+                      <span>{t.artist}</span>
+                    </td>
+                    <td title={t.album}>{t.album}</td>
+                    <td>{duration(t.seconds)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!tracks.length && (
+              <p>
+                {filter ? "No matching tracks." : "This playlist is empty."}
+              </p>
+            )}
+            {tracks.length > limit && (
+              <button onClick={() => setLimit(limit + 100)}>
+                Show more · {tracks.length - limit} remaining
+              </button>
+            )}
+          </>
+        )}
+      </main>
+    </>
+  );
 }
 
-createRoot(document.getElementById("root")!).render(<Library/>);
+createRoot(document.getElementById("root")!).render(<Library />);
