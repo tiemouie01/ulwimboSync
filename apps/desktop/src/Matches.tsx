@@ -15,7 +15,14 @@ import {
 import "./matches.css";
 
 type State = {
-  phase: "connecting" | "running" | "idle" | "stopping";
+  canRetry: boolean;
+  phase:
+    | "restoring"
+    | "disconnecting"
+    | "connecting"
+    | "running"
+    | "idle"
+    | "stopping";
   configured: boolean;
   connected: boolean;
   until: number;
@@ -182,7 +189,13 @@ export function Matches({ visible }: { visible: boolean }) {
         </div>
         <button
           className="connect"
-          disabled={busy || running || !state?.configured}
+          disabled={
+            busy ||
+            running ||
+            phase === "restoring" ||
+            phase === "disconnecting" ||
+            !state?.configured
+          }
           onClick={() =>
             action(
               phase === "connecting"
@@ -194,11 +207,15 @@ export function Matches({ visible }: { visible: boolean }) {
           }
         >
           {state?.connected ? <Unlink /> : <Link2 />}
-          {phase === "connecting"
-            ? "Cancel sign-in"
-            : state?.connected
-              ? "Disconnect"
-              : "Connect Spotify"}
+          {phase === "restoring"
+            ? "Restoring Spotify…"
+            : phase === "disconnecting"
+              ? "Disconnecting…"
+              : phase === "connecting"
+                ? "Cancel sign-in"
+                : state?.connected
+                  ? "Disconnect"
+                  : "Connect Spotify"}
         </button>
       </header>
       {error && (
@@ -211,6 +228,16 @@ export function Matches({ visible }: { visible: boolean }) {
           Set SPOTIFY_CLIENT_ID in the project .env and reopen Musync to sign
           in.
         </p>
+      )}
+      {state?.canRetry && phase === "idle" && (
+        <div className="controls">
+          <button disabled={busy} onClick={() => action("restore")}>
+            Retry saved sign-in
+          </button>
+          <button disabled={busy} onClick={() => action("disconnect")}>
+            Forget saved sign-in
+          </button>
+        </div>
       )}
       {phase === "connecting" && (
         <p role="status">

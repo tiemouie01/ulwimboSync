@@ -1,3 +1,4 @@
+import type { TokenStore } from "./keychain";
 import { RateLimit } from "./cooldown";
 import { createHash, randomBytes } from "node:crypto";
 import type { Candidate } from "./match";
@@ -73,18 +74,37 @@ async function signIn(clientId: string) {
   }
 }
 
-export async function connect(clientId: string) {
+export class ExpiredSession extends Error {
+  constructor() {
+    super("Spotify sign-in expired. Connect again.");
+  }
+}
+
+export async function connect(
+  clientId: string,
+  store?: TokenStore,
+  saved?: string,
+  request: (url: string, init: RequestInit) => Promise<Response> = fetch,
+  authorize = signIn,
+) {
   if (!/^[a-f0-9]{32}$/i.test(clientId))
     throw Error("Set SPOTIFY_CLIENT_ID to your public app ID.");
   async function token(fields: Record<string, string>) {
-    const result = await fetch(accounts + "/api/token", {
+    const result = await request(accounts + "/api/token", {
       method: "POST",
       redirect: "error",
       signal: AbortSignal.timeout(15000),
       body: new URLSearchParams({ client_id: clientId, ...fields }),
     });
-    if (!result.ok)
+    if (!result.ok) {
+      if (fields.grant_type === "refresh_token" && result.status === 400) {
+        const reason = (await result.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        if (reason?.error === "invalid_grant") throw new ExpiredSession();
+      }
       throw Error("Spotify token exchange failed (" + result.status + ")");
+    }
     const value = (await result.json()) as {
       access_token: string;
       refresh_token?: string;
@@ -93,20 +113,33 @@ export async function connect(clientId: string) {
     };
     if (!value.access_token || value.scope?.trim())
       throw Error("Expected a catalogue-only token.");
-    return { ...value, expires: Date.now() + value.expires_in * 1000 - 60000 };
+    if (store && !value.refresh_token && !fields.refresh_token)
+      throw Error("Spotify did not issue a refresh token. Connect again.");
+    if (
+      store &&
+      value.refresh_token &&
+      value.refresh_token !== fields.refresh_token
+    )
+      await store.save(value.refresh_token);
+    return {
+      ...value,
+      refresh_token: value.refresh_token || fields.refresh_token,
+      expires: Date.now() + value.expires_in * 1000 - 60000,
+    };
   }
-  let session = await token(await signIn(clientId));
+  function refreshSession(refresh: string) {
+    return token({ grant_type: "refresh_token", refresh_token: refresh });
+  }
+  let session = saved
+    ? await refreshSession(saved)
+    : await token(await authorize(clientId));
   return async (query: string) => {
     if (Date.now() >= session.expires) {
       const refresh = session.refresh_token;
       if (!refresh) throw Error("Session expired. Sign in again.");
-      const next = await token({
-        grant_type: "refresh_token",
-        refresh_token: refresh,
-      });
-      session = { ...next, refresh_token: next.refresh_token || refresh };
+      session = await refreshSession(refresh);
     }
-    return search(query, session.access_token);
+    return search(query, session.access_token, request);
   };
 }
 
