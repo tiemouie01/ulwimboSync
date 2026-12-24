@@ -83,3 +83,65 @@ test("review report escapes titles and only links to Spotify tracks", () => {
   expect(html).not.toContain("javascript:");
   expect(html).toContain('href="https://open.spotify.com/track/abc"');
 });
+
+import { rank } from "./match";
+import { plan, revisions } from "./plan";
+
+test("guest names can move between fields but must remain credited", () => {
+  const apple = { ...song, title: "Midnight (feat. Two)", artist: "One" };
+  expect(queryFor(apple)).toBe("track:midnight artist:one");
+  for (const name of [
+    "Midnight",
+    "Midnight [ft. Two]",
+    "Midnight (featuring Two)",
+  ]) {
+    const result = match(apple, [{ ...hit, name }]);
+    expect(result.status).toBe("likely");
+    expect(rank(result.evidence).status).toBe(result.status);
+  }
+  for (const artists of [
+    ["One"],
+    ["One Two"],
+    ["One", "Three"],
+    ["Two", "One"],
+  ]) {
+    const result = match(apple, [
+      { ...hit, artists: artists.map((name) => ({ name })) },
+    ]);
+    expect(result.reasons).toContain("artist credits");
+  }
+  expect(
+    match(apple, [{ ...hit, name: "Midnight (feat. Three)" }]).status,
+  ).toBe("review");
+});
+test("version suffixes survive stripping guest credits", () => {
+  const apple = {
+    ...song,
+    title: "Midnight (feat. Two) [Flume Remix]",
+    artist: "One",
+  };
+  expect(queryFor(apple)).toBe("track:midnight flume remix artist:one");
+  expect(match(apple, [hit]).status).toBe("review");
+  const remix = { ...hit, name: "Midnight - Flume Remix", id: "remix" };
+  const result = match(apple, [hit, remix, remix]);
+  expect(result.status).toBe("likely");
+  expect(result.candidates?.[0]).toEndWith("/remix");
+});
+test("resuming skips completed IDs even after query changes and rechecks stay targeted", () => {
+  const old = { ...song, title: "Midnight (feat. Two)", artist: "One" };
+  const other = { ...old, id: "different", title: "Midnight (feat. Three)" };
+  const changed = revisions([
+    {
+      key: "old search",
+      results: [
+        { track: old, status: "review" },
+        { track: other, status: "likely" },
+      ],
+    },
+    { key: queryFor(song)!, results: [{ track: song, status: "unmatched" }] },
+  ]);
+  expect(changed.map((r) => r.track.id)).toEqual([old.id]);
+  expect([...plan([old, other], new Set([old.id])).values()]).toEqual([
+    [other],
+  ]);
+});

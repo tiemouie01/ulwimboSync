@@ -5,6 +5,8 @@ type Result = {
   track: Track;
   status: "likely" | "review" | "unmatched";
   candidates?: string[];
+  reasons?: string[];
+  previous?: string;
 };
 function escape(value: string) {
   return value
@@ -22,7 +24,7 @@ export function render(rows: Result[]) {
     )
     .join("");
   const body = rows
-    .map(({ track, status, candidates }) => {
+    .map(({ track, status, candidates, reasons, previous }) => {
       if (!Object.hasOwn(labels, status)) throw Error("Invalid status");
       const links = (candidates ?? [])
         .filter((link) =>
@@ -33,7 +35,7 @@ export function render(rows: Result[]) {
             `<a href="${link}" target="_blank" rel="noreferrer">#${i + 1}</a>`,
         )
         .join(" ");
-      return `<tr data-status="${status}"><td><strong>${escape(track.title)}</strong><br>${escape(track.artist)}</td><td>${escape(track.album)}</td><td>${labels[status]}</td><td>${links || "—"}</td></tr>`;
+      return `<tr data-status="${status}"><td><strong>${escape(track.title)}</strong><br>${escape(track.artist)}</td><td>${escape(track.album)}</td><td>${previous ? escape(previous) + " → " : ""}${labels[status]}${reasons?.length ? "<br><small>" + escape(reasons.join(", ")) + "</small>" : ""}</td><td>${links || "—"}</td></tr>`;
     })
     .join("");
   return `<!doctype html><html lang="en"><meta charset="utf-8">

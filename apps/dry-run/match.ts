@@ -22,57 +22,107 @@ function normal(text: string) {
     .trim();
 }
 
-export function queryFor(track: Track) {
-  const title = normal(track.title);
-  const artist = normal(track.artist);
-  if (!artist) return null;
-  if (!title) {
-    const album = normal(track.album);
-    return album
-      ? "album:" + album.slice(0, 110) + " artist:" + artist.slice(0, 90)
-      : null;
-  }
-  return (
-    "track:" +
-    title.slice(0, 110) +
-    " artist:" +
-    artist.slice(0, 90)
-  ).trim();
+// Only remove explicitly delimited credits. Keep live, remix and edit qualifiers.
+function credits(title: string) {
+  const guests: string[] = [];
+  const base = title.replace(
+    /(?:\((?:feat(?:uring)?|ft)\.?\s+([^()[\]]+)\)|\[(?:feat(?:uring)?|ft)\.?\s+([^()[\]]+)\])/gi,
+    (_, a, b) => {
+      guests.push(a ?? b);
+      return " ";
+    },
+  );
+  return { title: normal(base), guests: normal(guests.join(" ")) };
 }
 
-export function match(track: Track, candidates: Candidate[]) {
+export function queryFor(track: Track) {
+  const { title } = credits(track.title);
   const artist = normal(track.artist);
-  const title = normal(track.title);
-  const album = normal(track.album).replace(/ (single|ep)$/, "");
-  const ranked = candidates
-    .filter((c) => c.is_playable !== false)
-    .map((c) => {
-      const artists = c.artists.map((a) => a.name);
-      const sameArtist =
-        !!artist &&
-        [artists.join(" "), artists.join(" & "), artists.join(" and ")].some(
-          (name) => normal(name) === artist,
-        );
-      const sameTitle = !!title && normal(c.name) === title;
-      const sameAlbum =
-        !!album && normal(c.album.name).replace(/ (single|ep)$/, "") === album;
-      const close =
-        track.seconds > 0 &&
-        Math.abs(track.seconds * 1000 - c.duration_ms) <= 2500;
+  if (!artist) return null;
+  const term = title || normal(track.album);
+  if (!term) return null;
+  return (
+    (title ? "track:" : "album:") +
+    term.slice(0, 110) +
+    " artist:" +
+    artist.slice(0, 90)
+  );
+}
+
+function artistMatches(track: Track, candidate: Candidate) {
+  const primary = normal(track.artist);
+  const guest = credits(track.title).guests;
+  const stated = credits(candidate.name).guests;
+  if (!primary || (stated && stated !== guest)) return false;
+  const names = candidate.artists.map((a) => a.name);
+  // Some catalogues repeat guests in both the title and artist list.
+
+  return [" ", " and "].some((separator) => {
+    const listed = normal(names.join(separator));
+    if (!guest) return listed === primary;
+    if (stated && listed === primary) return true;
+    // Require a real artist boundary between the primary and guest credits.
+    return names.some(
+      (_, i) =>
+        i > 0 &&
+        normal(names.slice(0, i).join(separator)) === primary &&
+        normal(names.slice(i).join(separator)) === guest,
+    );
+  });
+}
+
+function albumName(name: string) {
+  return normal(name.replace(/\s+[-–—]\s+(single|ep)$/i, ""));
+}
+
+export function compare(track: Track, candidate: Candidate) {
+  const title = credits(track.title).title;
+  const album = albumName(track.album);
+  return {
+    id: candidate.id,
+    title: !!title && title === credits(candidate.name).title,
+    artist: artistMatches(track, candidate),
+    album: !!album && album === albumName(candidate.album.name),
+    deltaMs:
+      track.seconds > 0 && candidate.duration_ms > 0
+        ? Math.abs(track.seconds * 1000 - candidate.duration_ms)
+        : null,
+  };
+}
+
+export function rank(evidence: ReturnType<typeof compare>[]) {
+  const ranked = evidence
+    .map((item) => {
+      const reasons: string[] = [];
+      if (!item.title) reasons.push("title or version");
+      if (!item.artist) reasons.push("artist credits");
+      if (!item.album) reasons.push("album");
+      const close = item.deltaMs !== null && item.deltaMs <= 2500;
+      if (!close) reasons.push("duration");
       const score =
-        Number(sameTitle) * 8 +
-        Number(sameArtist) * 4 +
+        Number(item.title) * 8 +
+        Number(item.artist) * 4 +
         Number(close) * 2 +
-        Number(sameAlbum);
-      return { id: c.id, score };
+        Number(item.album);
+      return { id: item.id, score, reasons };
     })
     .sort((a, b) => b.score - a.score);
-  if (!ranked.length) return { status: "unmatched" };
-  const confident = ranked[0].score === 15 && ranked[1]?.score !== 15;
+  if (!ranked.length) return { status: "unmatched" as const };
+  const reasons = ranked[0].reasons;
+  if (!reasons.length && ranked[1]?.score === ranked[0].score)
+    reasons.push("multiple recordings");
   return {
-    status: confident ? "likely" : "review",
+    status: reasons.length ? ("review" as const) : ("likely" as const),
+    reasons,
     candidates: ranked
       .slice(0, 3)
       .map((c) => "https://open.spotify.com/track/" + c.id),
   };
+}
+
+export function match(track: Track, candidates: Candidate[]) {
+  const playable = candidates.filter((c) => c.is_playable !== false);
+  const unique = [...new Map(playable.map((c) => [c.id, c])).values()];
+  const evidence = unique.map((c) => compare(track, c));
+  return { ...rank(evidence), evidence };
 }
