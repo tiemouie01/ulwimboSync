@@ -1,0 +1,138 @@
+import { createHash, randomBytes } from "node:crypto";
+import type { Candidate } from "./match";
+
+export const redirect = "http://127.0.0.1:43821/callback";
+const accounts = "https://accounts.spotify.com";
+
+export function authorization(clientId: string) {
+  const state = randomBytes(32).toString("base64url");
+  const verifier = randomBytes(64).toString("base64url");
+  const params = new URLSearchParams({
+    client_id: clientId,
+    response_type: "code",
+    redirect_uri: redirect,
+    state,
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+  });
+  return { state, verifier, url: accounts + "/authorize?" + params };
+}
+
+export function callback(url: URL, state: string) {
+  if (
+    url.origin + url.pathname !== redirect ||
+    url.searchParams.get("state") !== state
+  )
+    return null;
+  return url.searchParams.get("error")
+    ? ""
+    : (url.searchParams.get("code") ?? "");
+}
+
+async function signIn(clientId: string) {
+  const auth = authorization(clientId);
+  let resolve!: (code: string) => void;
+  const pending = new Promise<string>((done) => {
+    resolve = done;
+  });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 43821,
+    fetch(req) {
+      const code = callback(new URL(req.url), auth.state);
+      if (req.method !== "GET" || code === null)
+        return new Response("Invalid callback", { status: 400 });
+      resolve(code);
+      return new Response("Return to Musync in your terminal.", {
+        headers: {
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        },
+      });
+    },
+  });
+  const timeout = setTimeout(() => resolve(""), 180_000);
+  try {
+    console.log(
+      "Complete Spotify sign-in in your browser within three minutes.",
+    );
+    if (await Bun.spawn(["/usr/bin/open", auth.url]).exited)
+      throw Error("Cannot open browser");
+    const code = await pending;
+    if (!code) throw Error("Spotify sign-in declined or timed out.");
+    return {
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirect,
+      code_verifier: auth.verifier,
+    };
+  } finally {
+    clearTimeout(timeout);
+    server.stop();
+  }
+}
+
+export async function connect(clientId: string) {
+  if (!/^[a-f0-9]{32}$/i.test(clientId))
+    throw Error("Set SPOTIFY_CLIENT_ID to your public app ID.");
+  async function token(fields: Record<string, string>) {
+    const result = await fetch(accounts + "/api/token", {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+      body: new URLSearchParams({ client_id: clientId, ...fields }),
+    });
+    if (!result.ok)
+      throw Error("Spotify token exchange failed (" + result.status + ")");
+    const value = (await result.json()) as {
+      access_token: string;
+      refresh_token?: string;
+      expires_in: number;
+      scope?: string;
+    };
+    if (!value.access_token || value.scope?.trim())
+      throw Error("Expected a catalogue-only token.");
+    return { ...value, expires: Date.now() + value.expires_in * 1000 - 60000 };
+  }
+  let session = await token(await signIn(clientId));
+  return async (query: string) => {
+    if (Date.now() >= session.expires) {
+      const refresh = session.refresh_token;
+      if (!refresh) throw Error("Session expired. Sign in again.");
+      const next = await token({
+        grant_type: "refresh_token",
+        refresh_token: refresh,
+      });
+      session = { ...next, refresh_token: next.refresh_token || refresh };
+    }
+    return search(query, session.access_token);
+  };
+}
+
+export async function search(
+  query: string,
+  access: string,
+  request: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<Candidate[]> {
+  const params = new URLSearchParams({ q: query, type: "track", limit: "10" });
+  const result = await request("https://api.spotify.com/v1/search?" + params, {
+    method: "GET",
+    redirect: "error",
+    headers: { Authorization: "Bearer " + access },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (result.status === 429) {
+    const seconds = result.headers.get("Retry-After");
+    throw Error(
+      "Spotify rate or quota limit. Retry " +
+        (seconds ? "after " + seconds + " seconds." : "later."),
+    );
+  }
+  if (!result.ok) throw Error("Spotify search failed (" + result.status + ")");
+  const body = (await result.json()) as { tracks: { items: Candidate[] } };
+  if (!Array.isArray(body?.tracks?.items))
+    throw Error("Invalid Spotify search response.");
+  return body.tracks.items.filter(
+    (item) => item && item.id && item.is_playable !== false,
+  );
+}

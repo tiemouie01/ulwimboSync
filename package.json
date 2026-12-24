@@ -1,11 +1,15 @@
 {
-  "name":"musync",
-  "private":true,
-  "workspaces":["apps/*","packages/*"],
-  "scripts":{
-    "dev":"cd apps/desktop && bun run tauri dev",
-    "build":"cd apps/desktop && bun run tauri build",
-    "check":"cd apps/desktop && bun run build && cargo test --workspace",
-    "library":"cargo run -q -p apple-music"
+  "name": "musync",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "cd apps/desktop && bun run tauri dev",
+    "build": "cd apps/desktop && bun run tauri build",
+    "dry-run": "bun apps/dry-run/index.ts",
+    "check": "bun test apps/dry-run && cd apps/dry-run && bun run tsc && cd ../desktop && bun run build && cargo test --workspace",
+    "library": "cargo run -q -p apple-music"
   }
 }
