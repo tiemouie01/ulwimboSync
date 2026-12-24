@@ -1,6 +1,6 @@
 # Musync
 
-A read-only macOS library browser. Select a playlist, search by song, artist or album, and refresh after changes in Music. The app holds metadata in memory. It has no Spotify connection, database, playback or library write commands.
+A read-only macOS library browser. Select a playlist, search by song, artist or album, and refresh after changes in Music. The app holds metadata in memory. The desktop app has no database, playback or library write commands. The separate dry-run CLI can search Spotify.
 
 ## Run locally
 
@@ -31,3 +31,24 @@ The reader lists Music user playlists of special kind None, including smart play
 | `bun run build` | Build a release app in `target/release/bundle/macos/` |
 
 Builds are intended for local use. Distribution signing and notarisation are not configured.
+
+## Spotify catalogue dry run
+
+From the repository root, run `bun run dry-run --offline` to count local favourites and unique queries. This mode needs no Spotify credentials and sends no requests to Spotify.
+
+For a live run, use a [Spotify developer app](https://developer.spotify.com/dashboard) with Web API access and register exactly `http://127.0.0.1:43821/callback`. Set `SPOTIFY_CLIENT_ID` in a local, ignored `.env` file to the public client ID. Never supply a client secret. The CLI uses browser sign-in with PKCE, requests no optional scopes and keeps tokens in memory.
+
+```sh
+bun run dry-run --limit=5
+bun run dry-run --resume
+```
+
+The first command searches five distinct queries. The second continues the same snapshot. Use the same Spotify account and market when resuming. A change to the Apple snapshot or app ID starts a different report. On HTTP 429 the run stops and shows Spotify's retry interval when available. Wait before resuming.
+
+Each search sends a normalised title and artist to Spotify, substituting album for a symbol-only title. Searches use GET /v1/search. Only OAuth token exchanges use POST. The CLI never reads Liked Songs or writes to Spotify. A match means a catalogue candidate, regardless of whether it is saved.
+
+The private local report in `.musync/` contains one JSON line per query with Apple metadata and up to three Spotify track links per song. Keep it local and remove it after review.
+
+- **Likely** means one playable candidate among the returned results matched normalised title, artist and album with duration within 2.5 seconds. Explicit and clean editions may still be indistinguishable.
+- **Review** means the evidence is incomplete or ambiguous.
+- **Unmatched** means the query returned no usable candidates. It does not establish absence from Spotify.
