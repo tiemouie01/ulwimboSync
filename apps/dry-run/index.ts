@@ -1,3 +1,4 @@
+import { RateLimit, checkCooldown, saveCooldown } from "./cooldown";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { match, queryFor, type Track } from "./match";
@@ -60,11 +61,20 @@ async function run() {
     args.find((a) => a.startsWith("--limit="))?.split("=")[1] ?? Infinity,
   );
   const remaining = [...queries].filter(([q]) => !done.has(q)).slice(0, limit);
+  if (done.size)
+    console.log(
+      "Resumed searches",
+      done.size,
+      "pending",
+      queries.size - done.size,
+    );
   if (!remaining.length) return console.log(counts);
-  const search = await connect(clientId);
+  const cooldown = ".musync/spotify-retry-after";
+  checkCooldown(cooldown);
   mkdirSync(".musync", { recursive: true, mode: 0o700 });
   if (!args.includes("--resume") && existsSync(file))
     throw Error("Report exists. Use --resume or move " + file);
+  const search = await connect(clientId);
   console.log("Local report", file);
   try {
     for (const [key, group] of remaining) {
@@ -79,6 +89,9 @@ async function run() {
         console.log(done.size, "of", queries.size, counts);
       await Bun.sleep(400);
     }
+  } catch (error) {
+    if (error instanceof RateLimit) saveCooldown(cooldown, error);
+    throw error;
   } finally {
     console.log({ ...counts, remainingQueries: queries.size - done.size });
   }

@@ -1,3 +1,4 @@
+import { RateLimit } from "./cooldown";
 import { createHash, randomBytes } from "node:crypto";
 import type { Candidate } from "./match";
 
@@ -122,11 +123,7 @@ export async function search(
     signal: AbortSignal.timeout(20000),
   });
   if (result.status === 429) {
-    const seconds = result.headers.get("Retry-After");
-    throw Error(
-      "Spotify rate or quota limit. Retry " +
-        (seconds ? "after " + seconds + " seconds." : "later."),
-    );
+    throw new RateLimit(result.headers.get("Retry-After"));
   }
   if (!result.ok) throw Error("Spotify search failed (" + result.status + ")");
   const body = (await result.json()) as { tracks: { items: Candidate[] } };

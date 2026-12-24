@@ -65,7 +65,9 @@ test("catalogue search only uses GET and handles empty results", async () => {
 test("rate limits stop the run without classifying a track", async () => {
   const limited = async () =>
     new Response(null, { status: 429, headers: { "Retry-After": "30" } });
-  await expect(search("query", "test", limited)).rejects.toThrow("30 seconds");
+  await expect(search("query", "test", limited)).rejects.toThrow(
+    "Resume after",
+  );
 });
 
 import { render } from "./report";
