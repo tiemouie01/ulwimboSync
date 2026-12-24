@@ -54,3 +54,12 @@ The private local report in `.musync/` contains one JSON line per query with App
 - **Unmatched** means the query returned no usable candidates. It does not establish absence from Spotify.
 
 Run `bun run report .musync/<snapshot>.jsonl` with the path printed by the CLI to generate a searchable HTML report beside the JSON lines file. It works offline and lists completed queries only. Rebuild the report after resuming the run. Spotify links open externally when selected.
+
+### Offline matching checks
+
+Run `bun run benchmark .musync/<snapshot>.jsonl` to compare the original and current matchers using controlled candidates built from saved Apple metadata. These checks measure behaviour under known changes, not real-world accuracy. The original reports contain Spotify links only. New rows include comparison flags and duration differences, allowing ranking changes to be replayed offline. Parsing changes still need source metadata or a new search.
+
+Musync omits bracketed guest credits from title searches, keeps version qualifiers, and checks guest credits against the returned artist list or title. Resume skips completed Apple track IDs within the current snapshot even if the query changes.
+
+- `bun run dry-run --offline --recheck=.musync/<snapshot>.jsonl` previews changed searches for unresolved tracks locally.
+- After the cooldown, omit `--offline` to run those searches. Add `--resume` to continue a recheck. The separate `.recheck.jsonl` file preserves the previous status for comparison. Generate its HTML view with the report command above. The original snapshot stays unchanged.
