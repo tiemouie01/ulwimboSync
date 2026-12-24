@@ -67,3 +67,17 @@ test("rate limits stop the run without classifying a track", async () => {
     new Response(null, { status: 429, headers: { "Retry-After": "30" } });
   await expect(search("query", "test", limited)).rejects.toThrow("30 seconds");
 });
+
+import { render } from "./report";
+test("review report escapes titles and only links to Spotify tracks", () => {
+  const html = render([
+    {
+      status: "review",
+      track: { ...song, title: "<img onerror=alert(1)>" },
+      candidates: ["javascript:alert(1)", "https://open.spotify.com/track/abc"],
+    },
+  ]);
+  expect(html).not.toContain("<img");
+  expect(html).not.toContain("javascript:");
+  expect(html).toContain('href="https://open.spotify.com/track/abc"');
+});

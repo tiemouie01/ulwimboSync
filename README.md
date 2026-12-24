@@ -52,3 +52,5 @@ The private local report in `.musync/` contains one JSON line per query with App
 - **Likely** means one playable candidate among the returned results matched normalised title, artist and album with duration within 2.5 seconds. Explicit and clean editions may still be indistinguishable.
 - **Review** means the evidence is incomplete or ambiguous.
 - **Unmatched** means the query returned no usable candidates. It does not establish absence from Spotify.
+
+Run `bun run report .musync/<snapshot>.jsonl` with the path printed by the CLI to generate a searchable HTML report beside the JSON lines file. It works offline and lists completed queries only. Rebuild the report after resuming the run. Spotify links open externally when selected.
