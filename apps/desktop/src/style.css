@@ -1,0 +1,42 @@
+* { box-sizing:border-box }
+body { margin:0; font:14px -apple-system,BlinkMacSystemFont,sans-serif; color:#193833; background:#fcfdf9 }
+#root { display:grid; grid-template-columns:clamp(202px,23vw,270px) 1fr; height:100vh }
+aside { display:flex; flex-direction:column; min-height:0; background:#163b34; color:#e7f1e9 }
+strong, button, header, label, .badge { display:flex; align-items:center; gap:10px }
+strong { font-size:22px; letter-spacing:-.8px; padding:28px 24px; color:#c4f896 }
+nav, main { overflow:auto; min-width:0 }
+nav { padding:0 12px; flex:1 }
+button { border:none; background:#edf2e9; cursor:pointer; color:inherit; font:inherit; border-radius:9px; padding:11px 14px }
+button:hover { background:#dcead7 }
+button:disabled { cursor:wait }
+button svg, label svg, th svg { width:17px; height:17px; flex:none }
+nav button { background:none; width:100%; text-align:left; margin:2px 0 }
+nav button:hover { background:#285047 }
+nav button[aria-current=true] { background:#c4f896; color:#173b35; font-weight:600 }
+span, td, b { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+h2, th { font-size:11px; text-transform:uppercase; letter-spacing:1.3px; font-weight:600 }
+h2, footer { color:#b3c9c1 }
+h2 { margin:30px 14px 10px }
+footer { padding:20px 24px; font-size:12px; border-top:1px solid #ffffff18 }
+main { padding:36px clamp(20px,4vw,60px) }
+header { gap:18px; margin-bottom:26px }
+header button { margin-left:auto }
+.badge { background:linear-gradient(140deg,#d1f9a5,#88d6af); border-radius:18px; width:74px; height:74px; justify-content:center; flex:none }
+.badge svg { width:32px; height:32px }
+h1 { font-size:clamp(22px,3vw,34px); letter-spacing:-.04em; margin:0 0 5px; overflow-wrap:anywhere }
+small, td, th, label { color:#647770 }
+small { font-size:14px }
+label { border:1px solid #dfe6df; padding:10px 14px; border-radius:10px; background:white }
+label:focus-within { border-color:#398668 }
+input { font:inherit; color:inherit; width:100%; border:none; outline:none }
+table { table-layout:fixed; border-collapse:collapse; width:100%; margin:12px 0 }
+th, td { text-align:left; padding:11px 6px; border-bottom:1px solid #e8eee7 }
+th { position:sticky; top:-1px; background:#fcfdf9 }
+th:first-child { width:48px }
+th:nth-child(2) { width:48% }
+th:last-child, td:last-child { text-align:right; width:60px; font-variant-numeric:tabular-nums }
+td span, b { display:block }
+td span { font-size:13px }
+b { font-weight:550; color:#193833; margin-bottom:3px }
+tbody tr:hover { background:#f1f6ed }
+p { padding:15px; background:#f4f2e7; border-radius:10px }
