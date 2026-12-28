@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { match as baseline } from "./baseline";
-import { match, queryFor, rank, type Track, type Candidate } from "./match";
+import { match, queryFor, rank, replay, type Track, type Candidate } from "./match";
 import { plan } from "./plan";
 
 type Saved = {
   track: Track;
   status: string;
+  candidates?: string[];
   evidence?: Parameters<typeof rank>[0];
 };
 const file = process.argv[2];
@@ -15,6 +16,10 @@ const groups: { key: string; results: Saved[] }[] = readFileSync(file, "utf8")
   .split("\n")
   .filter(Boolean)
   .map((line) => JSON.parse(line));
+if (process.argv.includes("--review")) {
+  for (const group of groups)
+    group.results = group.results.filter((row) => row.status === "review");
+}
 const saved = groups.flatMap((row) => row.results);
 const tracks = saved.map((row) => row.track);
 const featured = /[[(](?:feat(?:uring)?|ft)\.?\s+([^()[\]]+)[\])]/i;
@@ -29,12 +34,18 @@ console.log("Observed results", {
   tracks: tracks.length,
   original: counts(saved),
   featured: counts(saved.filter((row) => featured.test(row.track.title))),
-  queries: groups.length,
+  queries: groups.filter((g) => g.results.length).length,
   proposedQueries: plan(tracks, new Set()).size,
   revisedTracks: groups.flatMap((g) =>
     g.results.filter((r) => queryFor(r.track) !== g.key),
   ).length,
   replayable: replayable.length,
+  changedFirst: replayable.filter(
+    (row) => replay(row).candidates?.[0] !== row.candidates?.[0],
+  ).length,
+  changedList: replayable.filter(
+    (row) => replay(row).candidates?.join() !== row.candidates?.join(),
+  ).length,
   changedOnReplay: replayable.filter(
     (row) => rank(row.evidence!).status !== row.status,
   ).length,
@@ -43,13 +54,13 @@ console.log("Observed results", {
 // Build controlled examples independently of the matcher's parser.
 const stats: Record<
   string,
-  { cases: number; v1Likely: number; v2Likely: number }
+  { cases: number; v1Likely: number; currentLikely: number }
 > = {};
 function sample(test: string, track: Track, candidates: Candidate[]) {
-  const entry = (stats[test] ??= { cases: 0, v1Likely: 0, v2Likely: 0 });
+  const entry = (stats[test] ??= { cases: 0, v1Likely: 0, currentLikely: 0 });
   entry.cases++;
   entry.v1Likely += Number(baseline(track, candidates).status === "likely");
-  entry.v2Likely += Number(match(track, candidates).status === "likely");
+  entry.currentLikely += Number(match(track, candidates).status === "likely");
 }
 for (const track of tracks) {
   const exact = {
@@ -71,6 +82,8 @@ for (const track of tracks) {
       ],
     };
     sample("credits moved", track, [moved]);
+    if (track.album === track.title + " - Single")
+      sample("single omits guest", track, [{ ...moved, album: { name: moved.name } }]);
     sample("guest missing", track, [{ ...moved, artists: exact.artists }]);
     sample("wrong guest", track, [
       { ...moved, artists: [...exact.artists, { name: "Unrelated Artist" }] },

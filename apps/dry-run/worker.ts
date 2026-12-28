@@ -10,7 +10,7 @@ import {
 import { keychain, type TokenStore } from "./keychain";
 import { connect, ExpiredSession } from "./spotify";
 import { checkCooldown, RateLimit, saveCooldown } from "./cooldown";
-import { match, type Track } from "./match";
+import { match, replay, type Track } from "./match";
 import { plan, revisions, type SavedRow } from "./plan";
 import { carryForward, snapshotName } from "./snapshot";
 
@@ -102,7 +102,7 @@ export function createWorker(
     if (action === "read" && file) {
       const rows = read(file);
       return {
-        results: rows.flatMap((r) => r.results),
+        results: rows.flatMap((r) => r.results).map(replay),
         revised: revisions(rows).length,
       };
     }

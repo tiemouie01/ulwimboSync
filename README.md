@@ -73,3 +73,9 @@ Musync omits bracketed guest credits from title searches, keeps version qualifie
 
 - `bun run dry-run --offline --recheck=.musync/<snapshot>.jsonl` previews changed searches for unresolved tracks locally.
 - After the cooldown, omit `--offline` to run those searches. Add `--resume` to continue a recheck. The separate `.recheck.jsonl` file preserves the previous status for comparison. Generate its HTML view with the report command above. The original snapshot stays unchanged.
+
+### Offline review and local installation
+
+Run `bun run benchmark .musync/<snapshot>.jsonl --review` to measure suggestion changes on review tracks alone. The desktop and regenerated HTML reports rerank saved evidence on read. Among equal scores, the closest duration appears first. Ties between plausible recordings still require review. Search for `multiple recordings`, `artist credits` or `links only` to narrow the list. Original JSONL files stay unchanged. New comparisons allow the same guest credit to be omitted from a release named after the track when the artist credits still agree.
+
+For a local Mac build, run `bun run build`, then `codesign --force --sign - target/release/bundle/macos/Musync.app` and copy the bundle to Applications. Quit the older app before updating. Keep the checkout in place for access to the shared reports and client ID. The app runs without a development server. This local signature is for your own Mac. Public distribution needs separate signing and notarization work.

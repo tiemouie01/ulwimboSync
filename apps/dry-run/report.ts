@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import type { Track } from "./match";
+import { replay, type Track } from "./match";
 
 type Result = {
   track: Track;
@@ -24,6 +24,7 @@ export function render(rows: Result[]) {
     )
     .join("");
   const body = rows
+    .map(replay)
     .map(({ track, status, candidates, reasons, previous }) => {
       if (!Object.hasOwn(labels, status)) throw Error("Invalid status");
       const links = (candidates ?? [])
@@ -35,7 +36,7 @@ export function render(rows: Result[]) {
             `<a href="${link}" target="_blank" rel="noreferrer">#${i + 1}</a>`,
         )
         .join(" ");
-      return `<tr data-status="${status}"><td><strong>${escape(track.title)}</strong><br>${escape(track.artist)}</td><td>${escape(track.album)}</td><td>${previous ? escape(previous) + " → " : ""}${labels[status]}${reasons?.length ? "<br><small>" + escape(reasons.join(", ")) + "</small>" : ""}</td><td>${links || "—"}</td></tr>`;
+      return `<tr data-status="${status}"><td><strong>${escape(track.title)}</strong><br>${escape(track.artist)}</td><td>${escape(track.album)}</td><td>${previous ? escape(previous) + " → " : ""}${labels[status]}${reasons?.length ? "<br><small>" + escape(reasons.join(", ")) + "</small>" : status === "review" ? "<br><small>Links only</small>" : ""}</td><td>${links || "—"}</td></tr>`;
     })
     .join("");
   return `<!doctype html><html lang="en"><meta charset="utf-8">
@@ -53,9 +54,9 @@ th{position:sticky;top:0;background:#eef4ed}td:last-child{white-space:nowrap}a{c
 <body><strong>Musync · Read-only catalogue check</strong>
 <h1>Apple Music favourites</h1>
 <p>Results for completed searches only. Likely matches agree on title, artist, album and duration within 2.5 seconds. Review alternate versions before relying on a match. No result means the search found no usable candidates.</p>
-<p>Numbered links open Spotify candidates in ranked order. This report does not check your Liked Songs.</p>
+<p>Numbered links open Spotify candidates in ranked order. When comparison details are available, closer durations come first among equal scores. Multiple recordings still require review. This report does not check your Liked Songs.</p>
 <button data-filter="" aria-pressed="true">All · ${rows.length}</button>${buttons}
-<input type="search" aria-label="Search tracks" placeholder="Song, artist or album">
+<input type="search" aria-label="Search tracks" placeholder="Song, artist, album or reason">
 <table><thead><tr><th>Song and artist</th><th>Album</th><th>Result</th><th>Spotify</th></tr></thead><tbody>${body}</tbody></table>
 <script>
 const input=document.querySelector("input"), buttons=document.querySelectorAll("button");
@@ -63,7 +64,7 @@ let filter="";
 function update(){
   const term=input.value.toLowerCase().trim();
   for(const row of document.querySelectorAll("tbody tr")){
-    row.hidden=!!(filter && row.dataset.status!==filter)||!(row.cells[0].textContent+" "+row.cells[1].textContent).toLowerCase().includes(term);
+    row.hidden=!!(filter && row.dataset.status!==filter)||!(row.cells[0].textContent+" "+row.cells[1].textContent+" "+row.cells[2].textContent).toLowerCase().includes(term);
   }
 }
 for(const button of buttons) button.onclick=()=>{

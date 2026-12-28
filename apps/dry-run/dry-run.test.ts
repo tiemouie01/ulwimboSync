@@ -145,3 +145,32 @@ test("resuming skips completed IDs even after query changes and rechecks stay ta
     [other],
   ]);
 });
+
+import { replay } from "./match";
+
+test("replay prefers closer recordings but keeps the tie for review", () => {
+  const far = { ...hit, id: "far", duration_ms: 203800 };
+  const close = { ...hit, id: "close", duration_ms: 202001 };
+  const result = match(song, [far, close, { ...hit, duration_ms: 0 }]);
+  expect(result.status).toBe("review");
+  expect(result.reasons).toEqual(["multiple recordings"]);
+  expect(result.candidates?.[0]).toEndWith("/close");
+  const old = { ...result, candidates: ["original"] };
+  expect(replay(old).candidates).toEqual(result.candidates!);
+  expect(old.candidates).toEqual(["original"]);
+  const legacy = { status: "review", candidates: ["original"] };
+  expect(replay(legacy)).toBe(legacy);
+});
+
+test("only redundant guest credits on the matching release can be omitted", () => {
+  const apple = {
+    ...song, artist: "One", title: "Midnight (feat. Two)",
+    album: "Midnight (feat. Two) - Single",
+  };
+  const candidate = { ...hit, album: { name: "Midnight" } };
+  expect(match(apple, [candidate]).status).toBe("likely");
+  for (const name of ["Midnight (feat. Three)", "Midnight (Live)"])
+    expect(match(apple, [{ ...candidate, album: { name } }]).status).toBe("review");
+  expect(match(apple, [{ ...candidate, artists: [{ name: "One" }] }]).status).toBe("review");
+  expect(match(apple, [candidate, { ...candidate, id: "other" }]).status).toBe("review");
+});

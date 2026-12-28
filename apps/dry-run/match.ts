@@ -71,18 +71,24 @@ function artistMatches(track: Track, candidate: Candidate) {
   });
 }
 
-function albumName(name: string) {
-  return normal(name.replace(/\s+[-–—]\s+(single|ep)$/i, ""));
+function albumName(name: string, track: Track) {
+  const raw = name.replace(/\s+[-–—]\s+(single|ep)$/i, "");
+  const album = credits(raw);
+  const song = credits(track.title);
+  // On a self-titled single the release may repeat the same guest credit.
+  if (album.guests && album.guests === song.guests && album.title === song.title)
+    return album.title;
+  return normal(raw);
 }
 
 export function compare(track: Track, candidate: Candidate) {
   const title = credits(track.title).title;
-  const album = albumName(track.album);
+  const album = albumName(track.album, track);
   return {
     id: candidate.id,
     title: !!title && title === credits(candidate.name).title,
     artist: artistMatches(track, candidate),
-    album: !!album && album === albumName(candidate.album.name),
+    album: !!album && album === albumName(candidate.album.name, track),
     deltaMs:
       track.seconds > 0 && candidate.duration_ms > 0
         ? Math.abs(track.seconds * 1000 - candidate.duration_ms)
@@ -104,9 +110,11 @@ export function rank(evidence: ReturnType<typeof compare>[]) {
         Number(item.artist) * 4 +
         Number(close) * 2 +
         Number(item.album);
-      return { id: item.id, score, reasons };
+      const distance = item.deltaMs == null ? Infinity : Math.round(item.deltaMs);
+      return { id: item.id, score, reasons, distance };
     })
-    .sort((a, b) => b.score - a.score);
+    // Sort suggestions by proximity without resolving a recording tie.
+    .sort((a, b) => b.score - a.score || a.distance - b.distance);
   if (!ranked.length) return { status: "unmatched" as const };
   const reasons = ranked[0].reasons;
   if (!reasons.length && ranked[1]?.score === ranked[0].score)
@@ -125,4 +133,13 @@ export function match(track: Track, candidates: Candidate[]) {
   const unique = [...new Map(playable.map((c) => [c.id, c])).values()];
   const evidence = unique.map((c) => compare(track, c));
   return { ...rank(evidence), evidence };
+}
+
+// Recompute suggestions on read. Never overwrite a saved decision or snapshot.
+export function replay<T extends { status: string; evidence?: Parameters<typeof rank>[0] }>(
+  row: T,
+) {
+  if (row.status !== "review" || !row.evidence?.length) return row;
+  const ranked = rank(row.evidence);
+  return ranked.status === "review" ? { ...row, ...ranked } : row;
 }

@@ -166,7 +166,13 @@ export function Matches({ visible }: { visible: boolean }) {
   const shown = rows.filter(
     (row) =>
       matches(row, filter) &&
-      [row.track.title, row.track.artist, row.track.album].some((field) =>
+      [
+        row.track.title,
+        row.track.artist,
+        row.track.album,
+        ...(row.reasons ?? []),
+        row.status === "review" && !row.evidence ? "links only" : "",
+      ].some((field) =>
         field.toLowerCase().includes(query.trim().toLowerCase()),
       ),
   );
@@ -353,7 +359,7 @@ export function Matches({ visible }: { visible: boolean }) {
             <Search />
             <input
               type="search"
-              placeholder="Search songs, artists or albums"
+              placeholder="Search songs, artists, albums or review reasons"
               aria-label="Search saved matches"
               value={query}
               onChange={(e) => {
@@ -378,6 +384,11 @@ export function Matches({ visible }: { visible: boolean }) {
                   )
                   ?.slice(1) ?? [],
             );
+            // A saved choice can move outside the top three on replay.
+            const picked = picks[t.id];
+            if (picked && /^[A-Za-z0-9]{22}$/.test(picked) &&
+                !ids.includes(picked) && row.evidence?.some((e) => e.id === picked))
+              ids.push(picked);
             return (
               <Fragment key={t.id}>
                 <button
@@ -418,7 +429,7 @@ export function Matches({ visible }: { visible: boolean }) {
                         : row.reasons?.length
                           ? "Check " + row.reasons.join(", ")
                           : !row.evidence
-                            ? "Only ranked links were saved for this search. Open each candidate to compare."
+                            ? "Links only. Open each candidate to compare."
                             : "Title, artist, album and duration agree."}
                     </div>
                     {ids.map((id, i) => {
@@ -443,7 +454,7 @@ export function Matches({ visible }: { visible: boolean }) {
                                 !item.album && "Album differs",
                                 item.deltaMs != null
                                   ? "Δ " +
-                                    (item.deltaMs / 1000).toFixed(1) +
+                                    (item.deltaMs / 1000).toFixed(3) +
                                     "s"
                                   : "Unknown duration",
                               ]
