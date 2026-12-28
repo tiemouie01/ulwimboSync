@@ -1,3 +1,4 @@
+import { batch, batchSize } from "./batch";
 import { createInterface } from "node:readline";
 import {
   appendFileSync,
@@ -11,7 +12,7 @@ import { connect, ExpiredSession } from "./spotify";
 import { checkCooldown, RateLimit, saveCooldown } from "./cooldown";
 import { match, type Track } from "./match";
 import { plan, revisions, type SavedRow } from "./plan";
-import { snapshotName } from "./snapshot";
+import { carryForward, snapshotName } from "./snapshot";
 
 const cooldown = "spotify-retry-after";
 function reports() {
@@ -134,6 +135,20 @@ export function createWorker(
         ? revised.map((r) => r.track)
         : JSON.parse(snapshot!).tracks;
       const name = snapshotName(clientId, tracks, !!revised);
+      if (
+        !revised &&
+        file &&
+        !file.endsWith(".recheck.jsonl") &&
+        !existsSync(name)
+      ) {
+        const seed = carryForward(tracks, read(file));
+        if (seed.length)
+          appendFileSync(
+            name,
+            seed.map((row) => JSON.stringify(row)).join("\n") + "\n",
+            { flag: "wx", mode: 0o600 },
+          );
+      }
       const done = new Set(
         existsSync(name)
           ? read(name).flatMap((r) => r.results.map((item) => item.track.id))
@@ -144,9 +159,12 @@ export function createWorker(
       total = tracks.length;
       active = name;
       task("running", async () => {
-        for (const [key, group] of queries) {
-          if (phase === "stopping") break;
-          checkCooldown(cooldown);
+        for await (const [key, group] of batch(
+          queries,
+          cooldown,
+          batchSize,
+          () => phase === "stopping",
+        )) {
           const candidates = await lookup(key);
           const results = group.map((track) => ({
             track,
@@ -157,14 +175,19 @@ export function createWorker(
             mode: 0o600,
           });
           completed += results.length;
-          await Bun.sleep(400);
         }
         notice =
           phase === "stopping"
             ? "Paused. Completed searches are saved."
-            : completed === total
-              ? "Dry run complete."
-              : "Some tracks lack searchable metadata.";
+            : queries.size > batchSize
+              ? "Batch complete. " +
+                completed +
+                " of " +
+                total +
+                " tracks checked. Start another batch when ready."
+              : completed === total
+                ? "Dry run complete."
+                : "Some tracks lack searchable metadata.";
       });
     } else throw Error("Unsupported request");
     return status();

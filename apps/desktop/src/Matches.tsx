@@ -282,16 +282,16 @@ export function Matches({ visible }: { visible: boolean }) {
                 title="Retry unresolved tracks with updated queries in a separate report"
                 onClick={() => action("recheck")}
               >
-                Recheck {report.revised}
+                Recheck · up to 25 searches
               </button>
             )}
             <button
               disabled={blocked}
-              title="Search all remaining Apple Music favourites"
+              title="Continue with up to 25 catalogue searches"
               onClick={() => action("run")}
             >
               <Play />
-              Start dry run
+              Run up to 25 searches
             </button>
           </>
         )}

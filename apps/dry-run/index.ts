@@ -1,19 +1,29 @@
+import { batch, batchSize } from "./batch";
 import { RateLimit, checkCooldown, saveCooldown } from "./cooldown";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { snapshotName } from "./snapshot";
+import { carryForward, snapshotName } from "./snapshot";
 import { match, type Track } from "./match";
 import { plan, revisions, type SavedRow } from "./plan";
 import { connect } from "./spotify";
 
 async function run() {
   const args = process.argv.slice(2);
+  const from = args.find((a) => a.startsWith("--from="))?.slice(7);
   const recheck = args.find((a) => a.startsWith("--recheck="))?.slice(10);
   if (
     args.some(
-      (a) => !/^--(offline|resume|recheck=.+\.jsonl|limit=[1-9]\d*)$/.test(a),
+      (a) =>
+        !/^--(offline|resume|from=.+\.jsonl|recheck=.+\.jsonl|limit=[1-9]\d*)$/.test(
+          a,
+        ),
     )
   )
     throw Error("Use --offline, --resume --recheck=FILE.jsonl or --limit=N");
+  if (
+    from &&
+    (recheck || !args.includes("--resume") || from.endsWith(".recheck.jsonl"))
+  )
+    throw Error("Use --from with --resume and a full favourites report.");
   let tracks: Track[], source: string;
   const original = new Map<string, string>();
   if (recheck) {
@@ -44,7 +54,7 @@ async function run() {
     });
   }
   const clientId = process.env.SPOTIFY_CLIENT_ID?.trim() ?? "";
-  const file = ".musync/" + snapshotName(clientId,tracks,!!recheck);
+  const file = ".musync/" + snapshotName(clientId, tracks, !!recheck);
   const done = new Set<string>();
   const counts: Record<string, number> = { likely: 0, review: 0, unmatched: 0 };
   function record(row: { results: { track: Track; status: string }[] }) {
@@ -54,12 +64,26 @@ async function run() {
       counts[result.status]++;
     }
   }
+  const seed =
+    from && !existsSync(file)
+      ? carryForward(
+          tracks,
+          readFileSync(from, "utf8")
+            .trim()
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line)),
+        )
+      : [];
+  seed.forEach(record);
+  if (from && !existsSync(file) && !done.size)
+    throw Error("No matching tracks in the supplied report.");
   if (args.includes("--resume") && existsSync(file)) {
     for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean))
       record(JSON.parse(line));
   }
   const limit = Number(
-    args.find((a) => a.startsWith("--limit="))?.split("=")[1] ?? Infinity,
+    args.find((a) => a.startsWith("--limit="))?.split("=")[1] ?? batchSize,
   );
   const queries = plan(tracks, done);
   const usable = [...queries.values()].flat().length;
@@ -72,17 +96,23 @@ async function run() {
     queries: queries.size,
   });
   if (args.includes("--offline") || !queries.size) return console.log(counts);
-  const remaining = [...queries].slice(0, limit);
+
   let searched = 0;
   const cooldown = ".musync/spotify-retry-after";
   checkCooldown(cooldown);
   mkdirSync(".musync", { recursive: true, mode: 0o700 });
   if (!args.includes("--resume") && existsSync(file))
     throw Error("Report exists. Use --resume or move " + file);
+  if (seed.length)
+    appendFileSync(
+      file,
+      seed.map((row) => JSON.stringify(row)).join("\n") + "\n",
+      { flag: "wx", mode: 0o600 },
+    );
   const search = await connect(clientId);
   console.log("Local report", file);
   try {
-    for (const [key, group] of remaining) {
+    for await (const [key, group] of batch(queries, cooldown, limit)) {
       const candidates = await search(key);
       const row = {
         key,
@@ -96,13 +126,16 @@ async function run() {
       record(row);
       if (++searched % 50 === 0)
         console.log(searched, "of", queries.size, counts);
-      await Bun.sleep(400);
     }
   } catch (error) {
     if (error instanceof RateLimit) saveCooldown(cooldown, error);
     throw error;
   } finally {
-    console.log({ ...counts, remainingQueries: queries.size - searched });
+    console.log({
+      ...counts,
+      searched,
+      remainingQueries: queries.size - searched,
+    });
   }
 }
 
