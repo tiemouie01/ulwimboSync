@@ -70,6 +70,7 @@ pub async fn spotify(
     app: tauri::AppHandle,
     action: String,
     file: Option<String>,
+    snapshot: Option<String>,
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut session = SESSION.lock().map_err(|_| "Spotify session unavailable")?;
@@ -81,6 +82,12 @@ pub async fn spotify(
             *session = Some(Worker::start(&app)?);
         }
         let mut request = json!({"action":action,"file":file});
+        if action.starts_with("sync_") {
+            request["snapshot"] = json!(snapshot);
+            if matches!(action.as_str(), "sync_preview" | "sync_apply") {
+                request["current"] = json!(apple_music::read("favourites")?.tracks);
+            }
+        }
         if action == "run" {
             // Preserve the CLI's Apple field order and exact floating-point round trip.
             request["snapshot"] = Value::String(

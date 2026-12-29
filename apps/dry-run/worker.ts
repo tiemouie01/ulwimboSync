@@ -1,3 +1,4 @@
+import { syncSession } from "./sync";
 import { batch, batchSize } from "./batch";
 import { createInterface } from "node:readline";
 import {
@@ -198,14 +199,24 @@ if (import.meta.main) {
   const clientId = process.env.SPOTIFY_CLIENT_ID ?? "";
   const handle = createWorker(clientId, connect, keychain(clientId));
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  lines.on("line", (line) => {
+  const sync = syncSession(clientId, read, cooldown);
+  // The native bridge serialises requests. Keep replies in input order.
+  for await (const line of lines) {
     try {
-      process.stdout.write(
-        JSON.stringify({ data: handle(JSON.parse(line)) }) + "\n",
-      );
+      const request = JSON.parse(line);
+      let data;
+      if (request.action.startsWith("sync_")) {
+        const state = handle({ action: "status" });
+        if (!("phase" in state) || state.phase !== "idle")
+          throw Error("Wait for the catalogue operation to finish.");
+        data = await sync(request);
+      } else {
+        data = handle(request);
+      }
+      process.stdout.write(JSON.stringify({ data }) + "\n");
     } catch (error) {
       process.stdout.write(JSON.stringify({ error: String(error) }) + "\n");
     }
-  });
-  lines.on("close", () => process.exit(0));
+  }
+  process.exit(0);
 }
