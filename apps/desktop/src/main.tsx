@@ -114,7 +114,7 @@ function Library() {
             </button>
           ))}
         </nav>
-        <footer>Local library · Read only</footer>
+        <footer>Apple Music · Read only</footer>
       </aside>
       <Matches visible={review} />
       <main hidden={review} aria-busy={busy}>

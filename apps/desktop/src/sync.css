@@ -1,0 +1,113 @@
+.syncPanel {
+  margin: 0 0 16px;
+  border: 1px solid #dce6d8;
+  border-radius: 14px;
+  background: #fff;
+  line-height: 1.5;
+}
+.syncPanel button {
+  font-size: 13px;
+  padding: 8px 12px;
+}
+.syncPanel .syncToggle {
+  width: 100%;
+  background: transparent;
+  padding: 13px 16px;
+  text-align: left;
+  font-size: 14px;
+}
+.syncToggle svg:last-child,
+.syncChoices small,
+.syncLine .connect:last-child {
+  margin-left: auto;
+}
+.syncToggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.syncBody,
+.syncPreview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+.syncLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.syncChoices,
+.syncTracks {
+  max-height: 210px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.syncChoices label,
+.syncTracks button {
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  color: #193833;
+  cursor: pointer;
+  background: transparent;
+}
+.syncChoices label:hover,
+.syncTracks button:hover {
+  background: #edf4ea;
+}
+.syncChoices label:has(:checked),
+.syncPreview {
+  background: #e7f4e7;
+}
+.syncChoices input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: #163b34;
+}
+.syncChoices label:focus-within {
+  outline: 2px solid #398668;
+  outline-offset: -2px;
+}
+.syncPreview {
+  border-radius: 10px;
+  padding: 14px;
+}
+.syncPreview button.connect {
+  justify-self: start;
+}
+.syncPanel summary {
+  cursor: pointer;
+  font-weight: 550;
+  padding: 6px 0;
+}
+.syncHistory {
+  border-top: 1px solid #dce6d8;
+  padding-top: 6px;
+}
+.syncHistory details {
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.syncPanel .syncRemove {
+  color: #fff;
+  background: #913717;
+}
+.syncTracks button {
+  max-width: 100%;
+  text-align: left;
+}
+.syncTracks button div {
+  min-width: 0;
+}
+.syncTracks span {
+  display: block;
+}
+.syncTracks button small {
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
+}

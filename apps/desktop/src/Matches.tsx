@@ -1,3 +1,4 @@
+import { SyncPanel } from "./SyncPanel";
 import { Fragment, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -190,7 +191,7 @@ export function Matches({ visible }: { visible: boolean }) {
     <main className="matches">
       <header>
         <div>
-          <div className="eyebrow">Favourite Songs · Dry run</div>
+          <div className="eyebrow">Favourite Songs · Apple Music</div>
           <h1>Spotify matches</h1>
         </div>
         <button
@@ -220,8 +221,8 @@ export function Matches({ visible }: { visible: boolean }) {
               : phase === "connecting"
                 ? "Cancel sign-in"
                 : state?.connected
-                  ? "Disconnect"
-                  : "Connect Spotify"}
+                  ? "Disconnect catalogue"
+                  : "Connect catalogue"}
         </button>
       </header>
       {error && (
@@ -268,7 +269,7 @@ export function Matches({ visible }: { visible: boolean }) {
                 ? "Saved results are available offline."
                 : running
                   ? "Each search is saved locally."
-                  : "Catalogue only · No changes to either library"}
+                  : "Catalogue searches are read-only"}
             </small>
           </div>
         </div>
@@ -329,6 +330,13 @@ export function Matches({ visible }: { visible: boolean }) {
           <RefreshCw />
         </button>
       </div>
+      <SyncPanel
+        key={file}
+        file={file}
+        rows={rows}
+        picks={picks}
+        disabled={busy || phase !== "idle" || paused || !state?.configured}
+      />
       {!report ? (
         <p>
           {running
