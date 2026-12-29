@@ -12,6 +12,10 @@ export function playlistKeychain(clientId: string): TokenStore {
   return tokenStore("app.musync.desktop.spotify.playlist", clientId);
 }
 
+export function likesKeychain(clientId: string): TokenStore {
+  return tokenStore("app.musync.desktop.spotify.likes", clientId);
+}
+
 function tokenStore(service: string, clientId: string): TokenStore {
   const key = { service, name: clientId };
   return {

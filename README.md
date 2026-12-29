@@ -1,6 +1,6 @@
 # Musync
 
-Musync reads Apple Music favourites on macOS, checks Spotify catalogue matches and can add approved songs to a dedicated private Spotify playlist. Apple Music and Spotify Liked Songs stay unchanged.
+Musync reads Apple Music favourites on macOS, checks Spotify catalogue matches and can add approved songs to Spotify Liked Songs (default) or a dedicated private playlist. Apple Music stays read-only.
 
 ## Review in Musync
 
@@ -14,8 +14,18 @@ Local builds share the checkout's ignored `.musync/` folder and `.env` with the 
 
 ## Sync selected favourites to Spotify
 
+**Liked Songs** is the default each time the panel mounts. Expand **Sync to Liked Songs** and use **Read Liked Songs** for separate read-only consent. Select up to 25 likely matches or local picks, then **Dry run**. The preview checks the current Apple favourites, collapses duplicate Spotify IDs and shows which recordings are already liked. Check the destination account and versions before proceeding. Different releases can have different IDs.
+
+Only **Add … to Liked Songs** starts write authorisation. Musync checks the account and membership again before saving. The read refresh token uses its own Keychain entry, while write access lasts only for the helper session. History lives in `.musync/likes.sqlite`. Musync never automatically unlikes tracks. To remove a like, use Spotify. Switching destinations clears your selection and preview.
+
+For a full read-only check of likely matches in a saved report, run `bun apps/dry-run/likes-preview.ts .musync/<snapshot>.jsonl`. This command uses a temporary read-only session, checks up to 40 IDs per request with two seconds between batches, and saves a private `.likes.csv` alongside the report. It excludes desktop overrides and unresolved tracks. Add `--offline` to count eligible IDs without Spotify access.
+
+### Optional private playlist
+
+Choose **Musync Favourites · private playlist** from the destination menu. Playlist permissions and history are separate.
+
 1. In **Spotify matches**, choose a saved report. Expand ambiguous tracks and **Pick locally** to approve a candidate. Unresolved reviews stay out of the selection list.
-2. Expand **Sync to Musync Favourites**. **Enable playlist access** requests `playlist-read-private` and `playlist-modify-private`. These scopes cover private playlists generally. Musync restricts writes to its own dedicated playlist. A separate Keychain entry under `app.musync.desktop.spotify.playlist` supports **Restore playlist access**. **Forget playlist access** clears that local credential independently of catalogue sign-in.
+2. **Enable playlist access** requests `playlist-read-private` and `playlist-modify-private`. These scopes cover private playlists generally. Musync restricts writes to its own dedicated playlist. A separate Keychain entry under `app.musync.desktop.spotify.playlist` supports **Restore playlist access**. **Forget playlist access** clears that local credential independently of catalogue sign-in.
 3. Select up to 25 favourites, then **Preview changes**. Check the destination account, additions and skipped IDs. Preview reads Spotify without running catalogue searches. Duplicate Spotify IDs are collapsed, but different editions can have different IDs.
 4. Confirm with **Add … to Spotify** within five minutes. Only the first confirmed batch creates the private **Musync Favourites** playlist. Musync remembers its ID per Spotify account. It never adopts a same-named playlist. Preview and apply both check that each selected song is still an unchanged Apple favourite.
 5. **Sync history** lists local batches. **Undo this batch** requires confirmation and removes only that batch’s additions while the playlist still has the recorded version. The playlist remains. Avoid editing it in another client during changes. Spotify cannot guarantee an exclusive write between a check and an update.

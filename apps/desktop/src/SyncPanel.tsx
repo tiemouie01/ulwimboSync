@@ -39,9 +39,9 @@ const pending = {
   sync_status: "Loading local history…",
   sync_connect:
     "Connecting to Spotify… Finish sign-in in your browser if prompted.",
-  sync_disconnect: "Forgetting playlist access…",
+  sync_disconnect: "Forgetting access…",
   sync_preview: "Checking the destination for duplicates…",
-  sync_apply: "Adding tracks to Spotify…",
+  sync_apply: "Saving tracks… Complete Spotify authorisation if prompted.",
   sync_rollback: "Undoing this batch…",
 };
 
@@ -80,6 +80,9 @@ export const SyncPanel = memo(function SyncPanel({
   picks,
   disabled,
 }: Props) {
+  const [destination, setDestination] = useState<"likes" | "playlist">("likes");
+  const likes = destination === "likes";
+  const target = likes ? "Liked Songs" : "Musync Favourites";
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<State>();
   const [busy, setBusy] = useState<keyof typeof pending>();
@@ -95,7 +98,7 @@ export const SyncPanel = memo(function SyncPanel({
     appleId,
     spotifyId,
   }));
-  const signature = JSON.stringify([file, selections]);
+  const signature = JSON.stringify([destination, file, selections]);
   const uniqueCount = new Set(selected.map((o) => o.spotifyId)).size;
   useEffect(() => {
     setPreviewFor("");
@@ -110,7 +113,11 @@ export const SyncPanel = memo(function SyncPanel({
     o.label.toLowerCase().includes(query.toLowerCase().trim()),
   );
 
-  async function run(action: keyof typeof pending, payload = {}) {
+  async function run(
+    action: keyof typeof pending,
+    payload = {},
+    dest = destination,
+  ) {
     if (busy) return;
     setBusy(action);
     setError("");
@@ -121,14 +128,16 @@ export const SyncPanel = memo(function SyncPanel({
       const next = await invoke<State>("spotify", {
         action,
         file,
-        snapshot: JSON.stringify(payload),
+        snapshot: JSON.stringify({ ...payload, destination: dest }),
       });
       setState(next);
       if (action === "sync_preview") setPreviewFor(signature);
       if (action === "sync_apply") {
         setKeys([]);
         setNotice(
-          "Batch added to Musync Favourites. See sync history to undo it.",
+          likes
+            ? "Saved to Spotify Liked Songs."
+            : "Batch added to Musync Favourites. See sync history to undo it.",
         );
       }
       if (action === "sync_rollback")
@@ -140,6 +149,7 @@ export const SyncPanel = memo(function SyncPanel({
       if (action !== "sync_status") {
         const local = await invoke<State>("spotify", {
           action: "sync_status",
+          snapshot: JSON.stringify({ destination: dest }),
         }).catch(() => undefined);
         setState(local);
       }
@@ -197,17 +207,40 @@ export const SyncPanel = memo(function SyncPanel({
       >
         <ListMusic />
         <div>
-          <b>Sync to Musync Favourites</b>
-          <small>Apple Music → private Spotify playlist</small>
+          <b>Sync to {target}</b>
+          <small>Apple Music → Spotify</small>
         </div>
         <ChevronDown />
       </button>
       {open && (
         <div className="syncBody">
+          <label>
+            Spotify destination
+            <select
+              value={destination}
+              disabled={!!busy}
+              onChange={(event) => {
+                const next =
+                  event.target.value === "playlist" ? "playlist" : "likes";
+                setDestination(next);
+                setState(undefined);
+                changeSelection([]);
+                void run("sync_status", {}, next);
+              }}
+            >
+              <option value="likes">Liked Songs</option>
+              <option value="playlist">
+                Musync Favourites · private playlist
+              </option>
+            </select>
+          </label>
           <small>
             Choose up to {limit} tracks from this report. Local picks take
             priority. To change a match, expand a song below and choose Pick
-            locally. Apple Music and Spotify Liked Songs stay unchanged.
+            locally.{" "}
+            {likes
+              ? "Dry runs use read-only access. Saving requires a separate confirmation."
+              : "Apple Music and Spotify Liked Songs stay unchanged."}
           </small>
           <div className="syncLine">
             {state && !state.connected && (
@@ -216,15 +249,23 @@ export const SyncPanel = memo(function SyncPanel({
                 disabled={locked}
                 onClick={() => run("sync_connect")}
               >
-                {state.saved
-                  ? "Restore playlist access"
-                  : "Enable playlist access"}
+                {likes
+                  ? state.saved
+                    ? "Restore Liked Songs access"
+                    : "Read Liked Songs"
+                  : state.saved
+                    ? "Restore playlist access"
+                    : "Enable playlist access"}
               </button>
             )}
-            {state?.connected && <b>Playlist access enabled</b>}
+            {state?.connected && (
+              <b>
+                {likes ? "Liked Songs connected" : "Playlist access enabled"}
+              </b>
+            )}
             {(state?.connected || state?.saved) && (
               <button disabled={!!busy} onClick={() => run("sync_disconnect")}>
-                Forget playlist access
+                Forget {likes ? "Liked Songs" : "playlist"} access
               </button>
             )}
             {!state && !busy && (
@@ -284,17 +325,24 @@ export const SyncPanel = memo(function SyncPanel({
               disabled={locked || !state?.connected || !selected.length}
               onClick={() => run("sync_preview", { selections })}
             >
-              Preview changes
+              {likes ? "Dry run" : "Preview changes"}
             </button>
           </div>
           {preview && (
             <div className="syncPreview">
-              <b>Musync Favourites · {preview.add.length} additions</b>
+              <b>
+                {target} · {preview.add.length} additions
+              </b>
               <small>
                 Spotify account · {preview.accountLabel} · Preview valid for 5
                 minutes
               </small>
-              {preview.playlistId ? (
+              {likes ? (
+                <small>
+                  No changes made. Saving may open Spotify for write access.
+                  Musync won’t automatically unlike songs.
+                </small>
+              ) : preview.playlistId ? (
                 <small>Private Spotify playlist · {preview.playlistId}</small>
               ) : (
                 <small>
@@ -311,7 +359,7 @@ export const SyncPanel = memo(function SyncPanel({
               {!!preview.skipped.length && (
                 <details>
                   <summary>
-                    Already in the playlist · {preview.skipped.length}
+                    Already in {target} · {preview.skipped.length}
                   </summary>
                   {trackList(preview.skipped)}
                 </details>
@@ -324,7 +372,8 @@ export const SyncPanel = memo(function SyncPanel({
                     run("sync_apply", { previewId: preview.previewId })
                   }
                 >
-                  Add {preview.add.length} to Spotify
+                  Add {preview.add.length} to{" "}
+                  {likes ? "Liked Songs" : "Spotify"}
                 </button>
               ) : (
                 <small>Nothing to add.</small>
@@ -346,11 +395,14 @@ export const SyncPanel = memo(function SyncPanel({
                     tracks · {entry.status}
                   </summary>
                   <small>
-                    Musync Favourites ·{" "}
-                    {entry.playlistId || "Playlist unconfirmed"}
+                    {likes
+                      ? "Liked Songs"
+                      : "Musync Favourites · " +
+                        (entry.playlistId || "Playlist unconfirmed")}
                   </small>
                   {trackList(entry.ids)}
-                  {entry.status === "applied" &&
+                  {!likes &&
+                    entry.status === "applied" &&
                     (undo === entry.id ? (
                       <div className="syncLine">
                         Remove these {entry.ids.length} tracks from Musync
@@ -378,7 +430,7 @@ export const SyncPanel = memo(function SyncPanel({
                     ))}
                   {["pending", "uncertain"].includes(entry.status) && (
                     <small>
-                      Check the playlist in Spotify before trying another batch.
+                      Check {target} in Spotify before trying another batch.
                     </small>
                   )}
                 </details>

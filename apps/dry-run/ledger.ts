@@ -17,6 +17,11 @@ export type Api = {
   add(id: string, ids: string[]): Promise<string>;
   remove(id: string, ids: string[], snapshot: string): Promise<string>;
 };
+export type LikesApi = {
+  owner(): Promise<string>;
+  membership(ids: string[]): Promise<string[]>;
+  prepareSave(selected: string[], ids: string[]): Promise<() => Promise<void>>;
+};
 export type Entry = {
   id: string;
   playlistId: string;
@@ -34,6 +39,7 @@ type Plan = {
   latest?: string;
   playlist?: Playlist;
   add: string[];
+  selected: string[];
 };
 
 function alive(pid: number) {
@@ -45,9 +51,9 @@ function alive(pid: number) {
   }
 }
 
-export function ledger(dir: string, api: Api) {
+export function ledger(dir: string, api: Api | LikesApi) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const file = join(dir, "sync.sqlite");
+  const file = join(dir, "membership" in api ? "likes.sqlite" : "sync.sqlite");
   closeSync(openSync(file, "a", 0o600));
   const db = new Database(file);
   db.run("PRAGMA synchronous = FULL");
@@ -84,6 +90,7 @@ export function ledger(dir: string, api: Api) {
     return log;
   }
   async function read(id: string) {
+    if (!("read" in api)) throw Error("Invalid playlist destination.");
     const remote = await api.read(id);
     if (remote.id !== id || !remote.snapshot)
       throw Error("Could not verify the destination playlist.");
@@ -133,11 +140,22 @@ export function ledger(dir: string, api: Api) {
         const owner = await api.owner();
         if (!owner) throw Error("Could not verify Spotify account.");
         const latest = db.transaction(() => current(owner)[0]).immediate();
-        const playlist = latest && (await read(latest.playlistId));
-        const present = new Set(playlist?.ids);
+        const playlist =
+          "membership" in api
+            ? undefined
+            : latest && (await read(latest.playlistId));
+        const present = new Set(
+          "membership" in api ? await api.membership(unique) : playlist?.ids,
+        );
         const add = unique.filter((id) => !present.has(id));
         const skipped = unique.filter((id) => present.has(id));
-        plan = { owner, playlist, add, latest: JSON.stringify(latest) };
+        plan = {
+          owner,
+          playlist,
+          add,
+          selected: unique,
+          latest: JSON.stringify(latest),
+        };
         return { add: [...add], skipped, playlistId: playlist?.id };
       });
     },
@@ -149,6 +167,11 @@ export function ledger(dir: string, api: Api) {
         const { owner, playlist, add, latest } = preview;
         if (owner !== (await api.owner()))
           throw Error("Spotify account changed. Preview again.");
+        if (!add.length) return;
+        const commitLikes =
+          "membership" in api
+            ? await api.prepareSave(preview.selected, add)
+            : undefined;
         if (playlist) {
           const remote = await read(playlist.id);
           if (
@@ -157,11 +180,10 @@ export function ledger(dir: string, api: Api) {
           )
             throw Error("Playlist changed. Preview again.");
         }
-        if (!add.length) return;
         const entry: JournalEntry = {
           id: randomUUID(),
           owner,
-          playlistId: playlist?.id ?? "",
+          playlistId: "membership" in api ? "likes" : (playlist?.id ?? ""),
           at: Date.now(),
           ids: add,
           status: "pending",
@@ -173,6 +195,11 @@ export function ledger(dir: string, api: Api) {
           save(entry);
         }).immediate();
         try {
+          if ("membership" in api) {
+            await commitLikes!();
+            save({ ...entry, status: "applied" });
+            return;
+          }
           if (!playlist) {
             entry.playlistId = await api.create();
             if (!entry.playlistId)
@@ -198,6 +225,7 @@ export function ledger(dir: string, api: Api) {
     rollback(entryId: string) {
       return exclusive(async () => {
         plan = undefined;
+        if ("membership" in api) throw Error("Automatic unliking is disabled.");
         const entry = entries().find((row) => row.id === entryId);
         if (!entry || entry.status !== "applied" || !entry.snapshot)
           throw Error("This sync cannot be rolled back.");

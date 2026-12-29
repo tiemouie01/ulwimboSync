@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { checkCooldown, RateLimit, saveCooldown } from "./cooldown";
 import { playlistKeychain } from "./keychain";
-import { ledger, type Api } from "./ledger";
+import { ledger, type Api, type LikesApi } from "./ledger";
 import type { Track } from "./match";
 import { playlistApi } from "./playlist";
 import type { SavedRow } from "./plan";
@@ -61,7 +61,7 @@ export function syncSession(
   login = connectPlaylist,
   makeApi: (
     get: () => Promise<string>,
-  ) => Api & { accountLabel(): string } = playlistApi,
+  ) => (Api | LikesApi) & { accountLabel(): string } = playlistApi,
   dir = ".",
 ) {
   let token: (() => Promise<string>) | undefined;
@@ -74,7 +74,8 @@ export function syncSession(
   let api: ReturnType<typeof makeApi>;
   function openLog() {
     api = makeApi(async () => {
-      if (!token) throw Error("Connect playlist sync first.");
+      if (!token)
+        throw Error("Connect the selected Spotify destination first.");
       return token();
     });
     return ledger(dir, api);
@@ -112,7 +113,8 @@ export function syncSession(
         saved = true;
         return status();
       }
-      if (!token) throw Error("Connect playlist sync first.");
+      if (!token)
+        throw Error("Connect the selected Spotify destination first.");
       const payload = JSON.parse(snapshot ?? "{}");
       if (action === "sync_preview") {
         const selections = payload.selections;

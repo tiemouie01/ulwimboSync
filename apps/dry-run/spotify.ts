@@ -6,9 +6,13 @@ import type { Candidate } from "./match";
 export const redirect = "http://127.0.0.1:43821/callback";
 const accounts = "https://accounts.spotify.com";
 
-const playlistScopes = ["playlist-read-private", "playlist-modify-private"];
+const scopes = {
+  playlist: ["playlist-read-private", "playlist-modify-private"],
+  likes: ["user-library-read"],
+  saveLikes: ["user-library-read", "user-library-modify"],
+};
 
-type Mode = "catalogue" | "playlist";
+type Mode = "catalogue" | keyof typeof scopes;
 type RequestToken = (url: string, init: RequestInit) => Promise<Response>;
 
 export function authorization(clientId: string, mode: Mode = "catalogue") {
@@ -22,7 +26,7 @@ export function authorization(clientId: string, mode: Mode = "catalogue") {
     code_challenge_method: "S256",
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
   });
-  if (mode === "playlist") params.set("scope", playlistScopes.join(" "));
+  if (mode !== "catalogue") params.set("scope", scopes[mode].join(" "));
   return { state, verifier, url: accounts + "/authorize?" + params };
 }
 
@@ -115,6 +119,19 @@ export function connectPlaylist(
   return sessionToken("playlist", clientId, store, saved, request, authorize);
 }
 
+export function connectLikes(
+  clientId: string,
+  store?: TokenStore,
+  saved?: string,
+) {
+  return sessionToken("likes", clientId, store, saved);
+}
+
+// Write consent is requested only after a confirmed preview. Keep it in memory.
+export function enableSaving(clientId: string) {
+  return sessionToken("saveLikes", clientId);
+}
+
 async function sessionToken(
   mode: Mode,
   clientId: string,
@@ -161,13 +178,14 @@ async function sessionToken(
       throw Error("Invalid Spotify token response.");
     if (mode === "catalogue" && value.scope?.trim())
       throw Error("Expected a catalogue-only token.");
-    if (mode === "playlist") {
+    if (mode !== "catalogue") {
+      const required = scopes[mode];
       const granted = new Set(value.scope?.trim().split(/\s+/));
       if (
-        granted.size !== playlistScopes.length ||
-        playlistScopes.some((scope) => !granted.has(scope))
+        granted.size !== required.length ||
+        required.some((scope) => !granted.has(scope))
       )
-        throw Error("Unexpected Spotify permissions. Reconnect playlist sync.");
+        throw Error("Unexpected Spotify permissions. Reconnect sync.");
     }
     if (store && !value.refresh_token && !fields.refresh_token)
       throw Error("Spotify did not issue a refresh token. Connect again.");
