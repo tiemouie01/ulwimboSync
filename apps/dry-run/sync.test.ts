@@ -35,6 +35,7 @@ function fixture(dir: string) {
   const writes: string[] = [];
   let contents: string[] = [];
   let limited = false;
+  let reads = 0;
   let saved: string | null = null;
   const handle = syncSession(
     "test",
@@ -42,6 +43,7 @@ function fixture(dir: string) {
     join(dir, "cooldown"),
     {
       async read() {
+        reads++;
         return saved;
       },
       async save(value) {
@@ -103,6 +105,7 @@ function fixture(dir: string) {
     run,
     preview,
     writes,
+    reads: () => reads,
     throttle() {
       limited = true;
     },
@@ -187,6 +190,24 @@ test("refresh connects, honours manual picks and excludes changed favourites wit
       },
     });
     expect(writes).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reopening the panel and refreshing reuse a single Keychain read", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "musync-credentials-"));
+  try {
+    const { run, reads } = fixture(dir);
+    for (let i = 0; i < 2; i++) {
+      await run("status");
+      await run("refresh", { picks: { [track.id]: alternate } });
+      expect((await run("status")).connected).toBe(true);
+    }
+    expect(reads()).toBe(1);
+    await run("disconnect");
+    expect((await run("status")).saved).toBe(false);
+    expect(reads()).toBe(2);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

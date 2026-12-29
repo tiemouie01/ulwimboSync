@@ -66,6 +66,13 @@ export function syncSession(
 ) {
   let token: (() => Promise<string>) | undefined;
   let saved = false;
+  // Cache only the result of a pending restore until login consumes it.
+  // An active session already owns its rotating refresh token.
+  let restoreCredential: string | null | undefined;
+  async function credential() {
+    if (restoreCredential === undefined) restoreCredential = await vault.read();
+    return restoreCredential;
+  }
   let pending:
     | { id: string; file: string; selections: Selection[]; expires: number }
     | undefined;
@@ -95,13 +102,14 @@ export function syncSession(
     });
     try {
       if (action === "sync_status") {
-        saved = !!clientId && !!(await vault.read());
+        if (!token) saved = !!clientId && !!(await credential());
         return status();
       }
       const prior = pending;
       pending = undefined;
       if (action === "sync_disconnect") {
         clearSession();
+        restoreCredential = undefined;
         await vault.remove();
         saved = false;
         return status();
@@ -109,7 +117,9 @@ export function syncSession(
       checkCooldown(cooldown);
       if (action === "sync_connect" || (action === "sync_refresh" && !token)) {
         clearSession();
-        token = await login(clientId, vault, (await vault.read()) ?? undefined);
+        const previous = await credential();
+        restoreCredential = undefined;
+        token = await login(clientId, vault, previous ?? undefined);
         saved = true;
         if (action === "sync_connect") return status();
       }
@@ -202,6 +212,7 @@ export function syncSession(
       if (error instanceof ExpiredSession) {
         clearSession();
         saved = false;
+        restoreCredential = undefined;
         await vault.remove();
       }
       throw error;

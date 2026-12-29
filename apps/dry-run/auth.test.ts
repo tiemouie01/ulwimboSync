@@ -78,12 +78,12 @@ test("playlist login saves and rotates only the refresh token", async () => {
   expect(calls).toBe(2);
 });
 
-test("restoring validates all scopes before storing any rotated token", async () => {
+test("restoring requires every requested permission and tolerates existing grants", async () => {
   const store = memory("saved");
   for (const scope of [
     undefined,
     "playlist-read-private",
-    scopes + " user-library-modify",
+    "user-library-modify",
   ]) {
     await expect(
       connectPlaylist(client, store, "saved", async () =>
@@ -97,15 +97,20 @@ test("restoring validates all scopes before storing any rotated token", async ()
     ).rejects.toThrow("permissions");
     expect(await store.read()).toBe("saved");
   }
-  await expect(
-    connect(client, store, "saved", async () =>
-      Response.json({
-        access_token: "secret",
-        scope: scopes,
+  const playlist = await connectPlaylist(
+    client,
+    store,
+    "saved",
+    async (_, init) => {
+      expect((init.body as URLSearchParams).get("scope")).toBe(scopes);
+      return Response.json({
+        access_token: "valid",
+        scope: scopes + " user-library-read",
         expires_in: 3600,
-      }),
-    ),
-  ).rejects.toThrow("catalogue-only");
+      });
+    },
+  );
+  expect(await playlist()).toBe("valid");
   await expect(
     connectPlaylist(client, store, "saved", async () =>
       Response.json({ error: "invalid_grant" }, { status: 400 }),
@@ -127,4 +132,39 @@ test("playlist token rate limits preserve the session and never retry", async ()
   ).rejects.toThrow("Resume after");
   expect(attempts).toBe(1);
   expect(await store.read()).toBe("saved");
+});
+
+test("catalogue restores a broader grant after restart and exposes only GET search", async () => {
+  const store = memory("first");
+  const methods: string[] = [];
+  for (const [old, next] of [
+    ["first", "second"],
+    ["second", "third"],
+  ]) {
+    const lookup = await connect(
+      client,
+      store,
+      (await store.read())!,
+      async (url, init) => {
+        if (url === "https://accounts.spotify.com/api/token") {
+          expect((init.body as URLSearchParams).get("refresh_token")).toBe(old);
+          return Response.json({
+            access_token: "access",
+            refresh_token: next,
+            scope: "user-library-read user-library-modify",
+            expires_in: 3600,
+          });
+        }
+        expect(new URL(url).pathname).toBe("/v1/search");
+        methods.push(init.method!);
+        return Response.json({ tracks: { items: [] } });
+      },
+      async () => {
+        throw Error("Unexpected browser login");
+      },
+    );
+    expect(await lookup("test")).toEqual([]);
+    expect(await store.read()).toBe(next);
+  }
+  expect(methods).toEqual(["GET", "GET"]);
 });

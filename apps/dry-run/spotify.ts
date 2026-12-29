@@ -176,15 +176,12 @@ async function sessionToken(
       (value.scope != null && typeof value.scope !== "string")
     )
       throw Error("Invalid Spotify token response.");
-    if (mode === "catalogue" && value.scope?.trim())
-      throw Error("Expected a catalogue-only token.");
+    // A refresh may include previously granted scopes. Catalogue callers only
+    // receive the search function. Additional grants never enable a sync action.
     if (mode !== "catalogue") {
       const required = scopes[mode];
       const granted = new Set(value.scope?.trim().split(/\s+/));
-      if (
-        granted.size !== required.length ||
-        required.some((scope) => !granted.has(scope))
-      )
+      if (required.some((scope) => !granted.has(scope)))
         throw Error("Unexpected Spotify permissions. Reconnect sync.");
     }
     if (store && !value.refresh_token && !fields.refresh_token)
@@ -202,7 +199,11 @@ async function sessionToken(
     };
   }
   function refreshSession(refresh: string) {
-    return token({ grant_type: "refresh_token", refresh_token: refresh });
+    return token({
+      grant_type: "refresh_token",
+      refresh_token: refresh,
+      ...(mode === "catalogue" ? {} : { scope: scopes[mode].join(" ") }),
+    });
   }
   let session = saved
     ? await refreshSession(saved)
