@@ -77,10 +77,12 @@ function time(seconds: number) {
 
 export function Matches({
   visible,
+  favouritesRead,
   refreshRequested,
   onRefreshStarted,
 }: {
   visible: boolean;
+  favouritesRead?: { at: number; count: number };
   refreshRequested: boolean;
   onRefreshStarted: () => void;
 }) {
@@ -325,6 +327,12 @@ export function Matches({
           </>
         )}
       </section>
+      {favouritesRead && (
+        <small>
+          Apple Music · {favouritesRead.count.toLocaleString()} favourites ·
+          Read {date(favouritesRead.at)}
+        </small>
+      )}
       <div className="reportBar">
         {state?.files.length ? (
           <select
@@ -335,8 +343,10 @@ export function Matches({
             {!selected && <option value={file}>Preparing report…</option>}
             {state.files.map((f) => (
               <option key={f.name} value={f.name}>
-                {f.name.includes(".recheck.") ? "Recheck" : "Favourites"} ·{" "}
-                {date(f.updated)}
+                {f.name.includes(".recheck.")
+                  ? "Saved recheck"
+                  : "Saved catalogue report"}{" "}
+                · {date(f.updated)}
               </option>
             ))}
           </select>

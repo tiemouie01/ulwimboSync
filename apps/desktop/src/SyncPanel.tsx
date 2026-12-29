@@ -104,6 +104,14 @@ export const SyncPanel = memo(function SyncPanel({
   const [destination, setDestination] = useState<"likes" | "playlist">("likes");
   const likes = destination === "likes";
   const target = likes ? "Liked Songs" : "Musync Favourites";
+  const timestampKey = "musync.compared." + file + "." + destination;
+  const [compared, setCompared] = useState(() =>
+    Number(localStorage.getItem(timestampKey)),
+  );
+  useEffect(
+    () => setCompared(Number(localStorage.getItem(timestampKey))),
+    [timestampKey],
+  );
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<State>();
   const [busy, setBusy] = useState<keyof typeof pending>();
@@ -127,13 +135,14 @@ export const SyncPanel = memo(function SyncPanel({
   const eligible = missing
     ? options.filter((o) => missing.has(o.key))
     : options;
-  const selected = eligible.filter((item) => keys.includes(item.key));
-  const selections = selected.map(({ appleId, spotifyId }) => ({
+  const checkedKeys = new Set(keys);
+  const selected = eligible.filter((item) => checkedKeys.has(item.key));
+  const selections = selected.slice(0, limit).map(({ appleId, spotifyId }) => ({
     appleId,
     spotifyId,
   }));
   const signature = JSON.stringify([destination, file, selections]);
-  const uniqueCount = new Set(selected.map((o) => o.spotifyId)).size;
+  const uniqueCount = new Set(selections.map((o) => o.spotifyId)).size;
   useEffect(() => {
     setComparison(undefined);
     setPreviewFor("");
@@ -161,6 +170,36 @@ export const SyncPanel = memo(function SyncPanel({
     o.label.toLowerCase().includes(query.toLowerCase().trim()),
   );
 
+  const allVisible =
+    filtered.length > 0 && filtered.every((o) => checkedKeys.has(o.key));
+  function toggleVisible() {
+    const next = new Set(keys);
+    for (const item of filtered) {
+      if (allVisible) next.delete(item.key);
+      else next.add(item.key);
+    }
+    changeSelection([...next]);
+  }
+
+  function finishBatch(batch: Preview) {
+    const processed = new Set([...batch.add, ...batch.skipped]);
+    setKeys(
+      selected
+        .filter((item) => !processed.has(item.spotifyId))
+        .map((item) => item.key),
+    );
+    setComparison(
+      (previous) =>
+        previous && {
+          ...previous,
+          missing: previous.missing.filter(
+            (pair) => !processed.has(pair.spotifyId),
+          ),
+        },
+    );
+    setPreviewFor("");
+  }
+
   async function run(
     action: keyof typeof pending,
     payload = {},
@@ -179,29 +218,21 @@ export const SyncPanel = memo(function SyncPanel({
         snapshot: JSON.stringify({ ...payload, destination: dest }),
       });
       setState(next);
-      if (action === "sync_refresh") setComparison(next.comparison);
-      else if (action === "sync_apply" && preview) {
-        const added = new Set(preview.add.concat(preview.skipped));
-        setComparison(
-          (previous) =>
-            previous && {
-              ...previous,
-              missing: previous.missing.filter(
-                (pair) => !added.has(pair.spotifyId),
-              ),
-            },
-        );
-      } else if (action !== "sync_preview" && action !== "sync_status")
-        setComparison(undefined);
-      if (action === "sync_preview") setPreviewFor(signature);
-      if (action === "sync_apply") {
-        setKeys([]);
-        setNotice(
-          likes
-            ? "Saved to Spotify Liked Songs."
-            : "Batch added to Musync Favourites. See sync history to undo it.",
-        );
-      }
+      if (action === "sync_refresh" && next.comparison) {
+        setComparison(next.comparison);
+        const stamp = Date.now();
+        setCompared(stamp);
+        try {
+          localStorage.setItem(timestampKey, String(stamp));
+        } catch {
+          /* Session only. */
+        }
+      } else if (action === "sync_apply" && preview) {
+        finishBatch(preview);
+        setNotice("Added " + preview.add.length + " to " + target + ".");
+      } else if (action === "sync_preview") {
+        setPreviewFor(signature);
+      } else if (action !== "sync_status") setComparison(undefined);
       if (action === "sync_rollback")
         setNotice("Batch removed from Musync Favourites.");
     } catch (e) {
@@ -272,7 +303,15 @@ export const SyncPanel = memo(function SyncPanel({
           <ListMusic />
           <div>
             <b>Sync to {target}</b>
-            <small>Apple Music → Spotify</small>
+            <small>
+              {compared
+                ? "Last compared · " +
+                  new Date(compared).toLocaleString(undefined, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })
+                : "Apple Music → Spotify · No comparison recorded"}
+            </small>
           </div>
           <ChevronDown />
         </button>
@@ -310,9 +349,9 @@ export const SyncPanel = memo(function SyncPanel({
             </select>
           </label>
           <small>
-            Choose up to {limit} tracks from this report. Local picks take
-            priority. To change a match, expand a song below and choose Pick
-            locally.{" "}
+            Select any number of tracks. Preview and confirm up to {limit} at a
+            time. Local picks take priority. To change a match, expand a song
+            below and choose Pick locally.{" "}
             {likes
               ? "Dry runs use read-only access. Saving requires a separate confirmation."
               : "Apple Music and Spotify Liked Songs stay unchanged."}
@@ -368,18 +407,6 @@ export const SyncPanel = memo(function SyncPanel({
                 favourites.
               </small>
               <div className="syncLine">
-                {!!filtered.length && (
-                  <button
-                    disabled={locked}
-                    onClick={() =>
-                      changeSelection(
-                        filtered.slice(0, limit).map((o) => o.key),
-                      )
-                    }
-                  >
-                    Select first {Math.min(limit, filtered.length)} missing
-                  </button>
-                )}
                 <button
                   disabled={locked}
                   onClick={() => {
@@ -407,15 +434,35 @@ export const SyncPanel = memo(function SyncPanel({
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
+          <div className="syncLine">
+            <button
+              disabled={!!busy || !filtered.length}
+              onClick={toggleVisible}
+            >
+              {allVisible ? "Deselect all" : "Select all"}
+              {query.trim() ? " results" : comparison ? " missing" : ""} (
+              {filtered.length})
+            </button>
+            {filtered.length > limit && (
+              <button
+                disabled={!!busy}
+                onClick={() =>
+                  changeSelection(filtered.slice(0, limit).map((o) => o.key))
+                }
+              >
+                Select first {limit}
+              </button>
+            )}
+          </div>
           <div className="syncChoices">
             {filtered.map(({ key, picked, label }) => {
-              const checked = keys.includes(key);
+              const checked = checkedKeys.has(key);
               return (
                 <label key={key}>
                   <input
                     type="checkbox"
                     checked={checked}
-                    disabled={!!busy || (!checked && selected.length >= limit)}
+                    disabled={!!busy}
                     onChange={() =>
                       changeSelection([
                         ...selected
@@ -439,9 +486,7 @@ export const SyncPanel = memo(function SyncPanel({
             )}
           </div>
           <div className="syncLine">
-            <b>
-              {selected.length} of {limit} selected
-            </b>
+            <b>{selected.length} selected</b>
             {!!selected.length && (
               <button disabled={!!busy} onClick={() => changeSelection([])}>
                 Clear
@@ -452,7 +497,11 @@ export const SyncPanel = memo(function SyncPanel({
               disabled={locked || !state?.connected || !selected.length}
               onClick={() => run("sync_preview", { selections })}
             >
-              {likes ? "Dry run" : "Preview changes"}
+              {selected.length > limit
+                ? "Preview next " + limit
+                : likes
+                  ? "Dry run"
+                  : "Preview changes"}
             </button>
           </div>
           {preview && (
@@ -476,9 +525,15 @@ export const SyncPanel = memo(function SyncPanel({
                   A new private playlist is created only when you add tracks.
                 </small>
               )}
-              {uniqueCount < selected.length && (
+              {selected.length > limit && (
                 <small>
-                  {selected.length} selections map to {uniqueCount} unique
+                  This preview covers the first {limit} selected tracks. The
+                  rest stay selected for later batches.
+                </small>
+              )}
+              {uniqueCount < selections.length && (
+                <small>
+                  {selections.length} selections map to {uniqueCount} unique
                   Spotify tracks.
                 </small>
               )}
@@ -503,7 +558,15 @@ export const SyncPanel = memo(function SyncPanel({
                   {likes ? "Liked Songs" : "Spotify"}
                 </button>
               ) : (
-                <small>Nothing to add.</small>
+                <div className="syncLine">
+                  <small>These tracks are already saved.</small>
+                  <button
+                    disabled={!!busy}
+                    onClick={() => finishBatch(preview)}
+                  >
+                    Clear this batch
+                  </button>
+                </div>
               )}
             </div>
           )}

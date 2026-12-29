@@ -36,6 +36,10 @@ function duration(seconds: number) {
 function Library() {
   const [compare, setCompare] = useState(false);
   const [review, setReview] = useState(true);
+  const [favouritesRead, setFavouritesRead] = useState<{
+    at: number;
+    count: number;
+  }>();
   const [data, setData] = useState<Snapshot>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -53,6 +57,8 @@ function Library() {
           "Open Musync with bun run dev from the repository root to access Music.",
         );
       const result = await invoke<Snapshot>("read_library", { selected: id });
+      if (id === "favourites")
+        setFavouritesRead({ at: Date.now(), count: result.tracks.length });
       setData(result);
       setQuery("");
       setLimit(100);
@@ -121,6 +127,7 @@ function Library() {
       </aside>
       <Matches
         visible={review}
+        favouritesRead={favouritesRead}
         refreshRequested={compare}
         onRefreshStarted={() => setCompare(false)}
       />
