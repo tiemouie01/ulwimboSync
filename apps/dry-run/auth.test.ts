@@ -1,0 +1,130 @@
+import { expect, test } from "bun:test";
+import {
+  authorization,
+  connect,
+  connectPlaylist,
+  ExpiredSession,
+} from "./spotify";
+import type { TokenStore } from "./keychain";
+
+const client = "b".repeat(32);
+const scopes = "playlist-read-private playlist-modify-private";
+function memory(secret: string | null = null): TokenStore {
+  return {
+    async read() {
+      return secret;
+    },
+    async save(value) {
+      secret = value;
+    },
+    async remove() {
+      secret = null;
+    },
+  };
+}
+
+test("playlist sync has explicit, limited consent, independent of catalogue login", () => {
+  const read = new URL(authorization(client).url);
+  const write = new URL(authorization(client, "playlist").url);
+  expect(read.searchParams.has("scope")).toBe(false);
+  expect(write.searchParams.get("scope")).toBe(scopes);
+  expect(write.searchParams.get("code_challenge_method")).toBe("S256");
+  expect(write.searchParams.get("state")).not.toBe(
+    read.searchParams.get("state"),
+  );
+});
+
+test("playlist login saves and rotates only the refresh token", async () => {
+  const store = memory();
+  let calls = 0;
+  const token = await connectPlaylist(
+    client,
+    store,
+    undefined,
+    async (url, init) => {
+      expect(url).toBe("https://accounts.spotify.com/api/token");
+      const body = init.body as URLSearchParams;
+      calls++;
+      if (calls === 1) {
+        expect(body.get("grant_type")).toBe("authorization_code");
+        return Response.json({
+          access_token: "first",
+          refresh_token: "saved",
+          expires_in: 30,
+          scope: scopes,
+        });
+      }
+      expect(body.get("refresh_token")).toBe("saved");
+      return Response.json({
+        access_token: "next",
+        refresh_token: "rotated",
+        expires_in: 3600,
+        scope: scopes.split(" ").reverse().join(" "),
+      });
+    },
+    async (_, mode) => {
+      expect(mode).toBe("playlist");
+      return {
+        grant_type: "authorization_code",
+        code: "test",
+        redirect_uri: "local",
+        code_verifier: "test",
+      };
+    },
+  );
+  expect(await store.read()).toBe("saved");
+  expect(await Promise.all([token(), token()])).toEqual(["next", "next"]);
+  expect(await store.read()).toBe("rotated");
+  expect(calls).toBe(2);
+});
+
+test("restoring validates all scopes before storing any rotated token", async () => {
+  const store = memory("saved");
+  for (const scope of [
+    undefined,
+    "playlist-read-private",
+    scopes + " user-library-modify",
+  ]) {
+    await expect(
+      connectPlaylist(client, store, "saved", async () =>
+        Response.json({
+          access_token: "secret",
+          refresh_token: "wrong",
+          scope,
+          expires_in: 3600,
+        }),
+      ),
+    ).rejects.toThrow("permissions");
+    expect(await store.read()).toBe("saved");
+  }
+  await expect(
+    connect(client, store, "saved", async () =>
+      Response.json({
+        access_token: "secret",
+        scope: scopes,
+        expires_in: 3600,
+      }),
+    ),
+  ).rejects.toThrow("catalogue-only");
+  await expect(
+    connectPlaylist(client, store, "saved", async () =>
+      Response.json({ error: "invalid_grant" }, { status: 400 }),
+    ),
+  ).rejects.toBeInstanceOf(ExpiredSession);
+});
+
+test("playlist token rate limits preserve the session and never retry", async () => {
+  const store = memory("saved");
+  let attempts = 0;
+  await expect(
+    connectPlaylist(client, store, "saved", async () => {
+      attempts++;
+      return new Response(null, {
+        status: 429,
+        headers: { "Retry-After": "90" },
+      });
+    }),
+  ).rejects.toThrow("Resume after");
+  expect(attempts).toBe(1);
+  expect(await store.read()).toBe("saved");
+});

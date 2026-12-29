@@ -5,7 +5,15 @@ export interface TokenStore {
 }
 
 export function keychain(clientId: string): TokenStore {
-  const key = { service: "app.musync.desktop.spotify", name: clientId };
+  return tokenStore("app.musync.desktop.spotify", clientId);
+}
+
+export function playlistKeychain(clientId: string): TokenStore {
+  return tokenStore("app.musync.desktop.spotify.playlist", clientId);
+}
+
+function tokenStore(service: string, clientId: string): TokenStore {
+  const key = { service, name: clientId };
   return {
     async read() {
       try {

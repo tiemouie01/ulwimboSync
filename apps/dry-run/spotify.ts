@@ -6,7 +6,12 @@ import type { Candidate } from "./match";
 export const redirect = "http://127.0.0.1:43821/callback";
 const accounts = "https://accounts.spotify.com";
 
-export function authorization(clientId: string) {
+const playlistScopes = ["playlist-read-private", "playlist-modify-private"];
+
+type Mode = "catalogue" | "playlist";
+type RequestToken = (url: string, init: RequestInit) => Promise<Response>;
+
+export function authorization(clientId: string, mode: Mode = "catalogue") {
   const state = randomBytes(32).toString("base64url");
   const verifier = randomBytes(64).toString("base64url");
   const params = new URLSearchParams({
@@ -17,6 +22,7 @@ export function authorization(clientId: string) {
     code_challenge_method: "S256",
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
   });
+  if (mode === "playlist") params.set("scope", playlistScopes.join(" "));
   return { state, verifier, url: accounts + "/authorize?" + params };
 }
 
@@ -31,8 +37,8 @@ export function callback(url: URL, state: string) {
     : (url.searchParams.get("code") ?? "");
 }
 
-async function signIn(clientId: string) {
-  const auth = authorization(clientId);
+async function signIn(clientId: string, mode: Mode) {
+  const auth = authorization(clientId, mode);
   let resolve!: (code: string) => void;
   const pending = new Promise<string>((done) => {
     resolve = done;
@@ -80,11 +86,41 @@ export class ExpiredSession extends Error {
   }
 }
 
+// Catalogue searches and playlist writes never share a session or refresh token.
 export async function connect(
   clientId: string,
   store?: TokenStore,
   saved?: string,
-  request: (url: string, init: RequestInit) => Promise<Response> = fetch,
+  request: RequestToken = fetch,
+  authorize = signIn,
+) {
+  const token = await sessionToken(
+    "catalogue",
+    clientId,
+    store,
+    saved,
+    request,
+    authorize,
+  );
+  return async (query: string) => search(query, await token(), request);
+}
+
+export function connectPlaylist(
+  clientId: string,
+  store: TokenStore,
+  saved?: string,
+  request: RequestToken = fetch,
+  authorize = signIn,
+): Promise<() => Promise<string>> {
+  return sessionToken("playlist", clientId, store, saved, request, authorize);
+}
+
+async function sessionToken(
+  mode: Mode,
+  clientId: string,
+  store?: TokenStore,
+  saved?: string,
+  request: RequestToken = fetch,
   authorize = signIn,
 ) {
   if (!/^[a-f0-9]{32}$/i.test(clientId))
@@ -96,6 +132,8 @@ export async function connect(
       signal: AbortSignal.timeout(15000),
       body: new URLSearchParams({ client_id: clientId, ...fields }),
     });
+    if (result.status === 429)
+      throw new RateLimit(result.headers.get("Retry-After"));
     if (!result.ok) {
       if (fields.grant_type === "refresh_token" && result.status === 400) {
         const reason = (await result.json().catch(() => null)) as {
@@ -111,8 +149,26 @@ export async function connect(
       expires_in: number;
       scope?: string;
     };
-    if (!value.access_token || value.scope?.trim())
+    if (
+      typeof value.access_token !== "string" ||
+      !value.access_token ||
+      !Number.isFinite(value.expires_in) ||
+      value.expires_in <= 0 ||
+      (value.refresh_token != null &&
+        typeof value.refresh_token !== "string") ||
+      (value.scope != null && typeof value.scope !== "string")
+    )
+      throw Error("Invalid Spotify token response.");
+    if (mode === "catalogue" && value.scope?.trim())
       throw Error("Expected a catalogue-only token.");
+    if (mode === "playlist") {
+      const granted = new Set(value.scope?.trim().split(/\s+/));
+      if (
+        granted.size !== playlistScopes.length ||
+        playlistScopes.some((scope) => !granted.has(scope))
+      )
+        throw Error("Unexpected Spotify permissions. Reconnect playlist sync.");
+    }
     if (store && !value.refresh_token && !fields.refresh_token)
       throw Error("Spotify did not issue a refresh token. Connect again.");
     if (
@@ -132,14 +188,18 @@ export async function connect(
   }
   let session = saved
     ? await refreshSession(saved)
-    : await token(await authorize(clientId));
-  return async (query: string) => {
+    : await token(await authorize(clientId, mode));
+  let refreshing: Promise<typeof session> | undefined;
+  return async () => {
     if (Date.now() >= session.expires) {
       const refresh = session.refresh_token;
       if (!refresh) throw Error("Session expired. Sign in again.");
-      session = await refreshSession(refresh);
+      refreshing ??= refreshSession(refresh).finally(() => {
+        refreshing = undefined;
+      });
+      session = await refreshing;
     }
-    return search(query, session.access_token, request);
+    return session.access_token;
   };
 }
 
