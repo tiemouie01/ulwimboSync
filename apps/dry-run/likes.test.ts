@@ -89,3 +89,40 @@ test("likes preview and apply are separate, reject drift, and only save missing 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("refresh pages through unique IDs without creating a write preview", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "musync-refresh-"));
+  const pages: number[] = [];
+  const log = ledger(dir, {
+    async owner() {
+      return "me";
+    },
+    async membership(ids) {
+      pages.push(ids.length);
+      return ids.slice(1);
+    },
+    async prepareSave() {
+      throw Error("Unexpected write access");
+    },
+  });
+  try {
+    const ids = Array.from({ length: 81 }, (_, i) =>
+      String(i).padStart(22, "0"),
+    );
+    let pauses = 0;
+    await log.preview([a]);
+    pages.length = 0;
+    expect(
+      await log.compare([...ids, ids[0]], async () => {
+        pauses++;
+      }),
+    ).toEqual({ checked: 81, missing: [ids[0], ids[40], ids[80]] });
+    expect(pages).toEqual([40, 40, 1]);
+    expect(pauses).toBe(2);
+    await expect(log.apply()).rejects.toThrow("Preview");
+    expect(log.history()).toEqual([]);
+  } finally {
+    log.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

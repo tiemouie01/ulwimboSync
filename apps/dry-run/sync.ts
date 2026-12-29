@@ -107,15 +107,63 @@ export function syncSession(
         return status();
       }
       checkCooldown(cooldown);
-      if (action === "sync_connect") {
+      if (action === "sync_connect" || (action === "sync_refresh" && !token)) {
         clearSession();
         token = await login(clientId, vault, (await vault.read()) ?? undefined);
         saved = true;
-        return status();
+        if (action === "sync_connect") return status();
       }
       if (!token)
         throw Error("Connect the selected Spotify destination first.");
       const payload = JSON.parse(snapshot ?? "{}");
+      if (action === "sync_refresh") {
+        const results: Result[] = carryForward(current, read(file)).flatMap(
+          (row) => row.results,
+        );
+        const choices: Selection[] = [];
+        for (const row of results) {
+          if (row.status !== "review" && row.status !== "likely") continue;
+          const appleId = row.track.id;
+          const pick = payload.picks?.[appleId];
+          const links = row.candidates ?? [];
+          const spotifyId =
+            pick || (row.status === "likely" && links[0]?.split("/").pop());
+          if (
+            typeof spotifyId !== "string" ||
+            !/^[A-Za-z0-9]{22}$/.test(spotifyId)
+          )
+            continue;
+          if (
+            !links.includes("https://open.spotify.com/track/" + spotifyId) &&
+            !row.evidence?.some((e) => e.id === spotifyId)
+          )
+            continue;
+          choices.push({ appleId, spotifyId });
+        }
+        if (!choices.length)
+          throw Error(
+            "No current matches in this report. Run catalogue searches or pick a candidate first.",
+          );
+        const comparison = await log.compare(
+          choices.map((c) => c.spotifyId),
+          async () => {
+            await Bun.sleep(2000);
+            checkCooldown(cooldown);
+          },
+        );
+        const missing = new Set(comparison.missing);
+        return {
+          ...status(),
+          comparison: {
+            checked: comparison.checked,
+            accountLabel: api.accountLabel(),
+            favourites: current.length,
+            unsearched: current.length - results.length,
+            unresolved: results.length - choices.length,
+            missing: choices.filter((c) => missing.delete(c.spotifyId)),
+          },
+        };
+      }
       if (action === "sync_preview") {
         const selections = payload.selections;
         const ids = resolve(read(file), current, selections);

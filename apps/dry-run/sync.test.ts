@@ -164,3 +164,30 @@ test("reject arbitrary targets, stale favourites, changed reports and cooldown b
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("refresh connects, honours manual picks and excludes changed favourites without writing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "musync-refresh-"));
+  try {
+    const { run, writes } = fixture(dir);
+    const picks = { [track.id]: alternate };
+    const payload = { picks };
+    await expect(run("refresh", {})).rejects.toThrow("No current matches");
+    await expect(
+      run("refresh", payload, [{ ...track, title: "Updated" }]),
+    ).rejects.toThrow("No current matches");
+    expect(
+      await run("refresh", payload, [track, { ...track, id: "new" }]),
+    ).toMatchObject({
+      connected: true,
+      comparison: {
+        checked: 1,
+        missing: selections,
+        unsearched: 1,
+        unresolved: 0,
+      },
+    });
+    expect(writes).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

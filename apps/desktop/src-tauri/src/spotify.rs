@@ -84,7 +84,10 @@ pub async fn spotify(
         let mut request = json!({"action":action,"file":file});
         if action.starts_with("sync_") {
             request["snapshot"] = json!(snapshot);
-            if matches!(action.as_str(), "sync_preview" | "sync_apply") {
+            if matches!(
+                action.as_str(),
+                "sync_refresh" | "sync_preview" | "sync_apply"
+            ) {
                 request["current"] = json!(apple_music::read("favourites")?.tracks);
             }
         }

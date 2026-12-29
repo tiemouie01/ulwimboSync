@@ -14,6 +14,10 @@ Local builds share the checkout's ignored `.musync/` folder and `.env` with the 
 
 ## Sync selected favourites to Spotify
 
+**Refresh & compare** rereads current Apple favourites and checks the selected report’s likely matches and local picks against your chosen Spotify destination. It opens sign-in if needed. The Favourites view also offers **Refresh & compare with Spotify**. The comparison shows missing tracks, skips already saved IDs and excludes changed or removed favourites. Liked Songs checks use groups of 40 with a two-second pause between groups. No songs are saved during refresh. Use **Select first … missing** or tick individual tracks, preview the batch, then confirm additions.
+
+**Reload reports** only reloads local files. **Refresh Apple Music** only updates the Apple view. For new songs outside the selected report use **Run up to 25 searches** separately to control catalogue usage.
+
 **Liked Songs** is the default each time the panel mounts. Expand **Sync to Liked Songs** and use **Read Liked Songs** for separate read-only consent. Select up to 25 likely matches or local picks, then **Dry run**. The preview checks the current Apple favourites, collapses duplicate Spotify IDs and shows which recordings are already liked. Check the destination account and versions before proceeding. Different releases can have different IDs.
 
 Only **Add … to Liked Songs** starts write authorisation. Musync checks the account and membership again before saving. The read refresh token uses its own Keychain entry, while write access lasts only for the helper session. History lives in `.musync/likes.sqlite`. Musync never automatically unlikes tracks. To remove a like, use Spotify. Switching destinations clears your selection and preview.

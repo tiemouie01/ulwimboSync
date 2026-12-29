@@ -34,6 +34,7 @@ function duration(seconds: number) {
 }
 
 function Library() {
+  const [compare, setCompare] = useState(false);
   const [review, setReview] = useState(true);
   const [data, setData] = useState<Snapshot>();
   const [busy, setBusy] = useState(true);
@@ -87,6 +88,7 @@ function Library() {
             aria-current={!review && favourite}
             disabled={busy}
             onClick={() => {
+              setCompare(false);
               setReview(false);
               void load("favourites");
             }}
@@ -104,6 +106,7 @@ function Library() {
               aria-current={!review && selected === p.id}
               disabled={busy}
               onClick={() => {
+                setCompare(false);
                 setReview(false);
                 void load(p.id);
               }}
@@ -116,7 +119,11 @@ function Library() {
         </nav>
         <footer>Apple Music · Read only</footer>
       </aside>
-      <Matches visible={review} />
+      <Matches
+        visible={review}
+        refreshRequested={compare}
+        onRefreshStarted={() => setCompare(false)}
+      />
       <main hidden={review} aria-busy={busy}>
         <header>
           <div className="badge">
@@ -132,8 +139,20 @@ function Library() {
           </div>
           <button disabled={busy} onClick={() => load(selected)}>
             <RefreshCw />
-            Refresh
+            Refresh Apple Music
           </button>
+          {favourite && (
+            <button
+              disabled={busy}
+              onClick={() => {
+                setCompare(true);
+                setReview(true);
+              }}
+            >
+              <ListChecks />
+              Refresh &amp; compare with Spotify
+            </button>
+          )}
         </header>
         {error && <p role="alert">{error}</p>}
         {data && (

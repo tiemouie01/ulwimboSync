@@ -125,6 +125,37 @@ export function ledger(dir: string, api: Api | LikesApi) {
           status === "pending" && pid && !alive(pid) ? "uncertain" : status,
       }));
     },
+    // A full comparison cannot be applied. Only preview() stages a write.
+    compare(ids: string[], beforePage: () => Promise<void>) {
+      return exclusive(async () => {
+        plan = undefined;
+        const unique = [...new Set(ids)];
+        if (
+          !unique.length ||
+          unique.some((id) => !/^[A-Za-z0-9]{22}$/.test(id))
+        )
+          throw Error("No valid Spotify tracks to compare.");
+        const owner = await api.owner();
+        if (!owner) throw Error("Could not verify Spotify account.");
+        const present = new Set<string>();
+        if ("membership" in api) {
+          for (let i = 0; i < unique.length; i += 40) {
+            if (i) await beforePage();
+            for (const id of await api.membership(unique.slice(i, i + 40)))
+              present.add(id);
+          }
+        } else {
+          const latest = db.transaction(() => current(owner)[0]).immediate();
+          if (latest)
+            for (const id of (await read(latest.playlistId)).ids)
+              present.add(id);
+        }
+        return {
+          missing: unique.filter((id) => !present.has(id)),
+          checked: unique.length,
+        };
+      });
+    },
     preview(ids: string[]) {
       return exclusive(async () => {
         plan = undefined;

@@ -1,6 +1,12 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, ExternalLink, ListMusic, Search } from "lucide-react";
+import {
+  ChevronDown,
+  ExternalLink,
+  ListMusic,
+  Search,
+  RefreshCw,
+} from "lucide-react";
 import "./sync.css";
 
 type Row = {
@@ -14,6 +20,8 @@ type Props = {
   rows: Row[];
   picks: Record<string, string>;
   disabled: boolean;
+  refreshRequested: boolean;
+  onRefreshStarted: () => void;
 };
 type Entry = {
   id: string;
@@ -29,13 +37,24 @@ type Preview = {
   skipped: string[];
   playlistId?: string;
 };
+type Comparison = {
+  accountLabel: string;
+  checked: number;
+  favourites: number;
+  unresolved: number;
+  unsearched: number;
+  missing: { appleId: string; spotifyId: string }[];
+};
 type State = {
+  comparison?: Comparison;
   connected: boolean;
   saved: boolean;
   history: Entry[];
   preview?: Preview;
 };
 const pending = {
+  sync_refresh:
+    "Reading Apple favourites and comparing Spotify matches… Finish sign-in in your browser if prompted.",
   sync_status: "Loading local history…",
   sync_connect:
     "Connecting to Spotify… Finish sign-in in your browser if prompted.",
@@ -79,6 +98,8 @@ export const SyncPanel = memo(function SyncPanel({
   rows,
   picks,
   disabled,
+  refreshRequested,
+  onRefreshStarted,
 }: Props) {
   const [destination, setDestination] = useState<"likes" | "playlist">("likes");
   const likes = destination === "likes";
@@ -93,7 +114,20 @@ export const SyncPanel = memo(function SyncPanel({
   const [previewFor, setPreviewFor] = useState("");
   const [undo, setUndo] = useState("");
   const options = useMemo(() => optionsFor(rows, picks), [rows, picks]);
-  const selected = options.filter((item) => keys.includes(item.key));
+  const optionKeys = useMemo(
+    () => JSON.stringify(options.map((o) => o.key)),
+    [options],
+  );
+  const [comparison, setComparison] = useState<Comparison>();
+  const missing =
+    comparison &&
+    new Set(
+      comparison.missing.map((item) => item.appleId + "/" + item.spotifyId),
+    );
+  const eligible = missing
+    ? options.filter((o) => missing.has(o.key))
+    : options;
+  const selected = eligible.filter((item) => keys.includes(item.key));
   const selections = selected.map(({ appleId, spotifyId }) => ({
     appleId,
     spotifyId,
@@ -101,15 +135,29 @@ export const SyncPanel = memo(function SyncPanel({
   const signature = JSON.stringify([destination, file, selections]);
   const uniqueCount = new Set(selected.map((o) => o.spotifyId)).size;
   useEffect(() => {
+    setComparison(undefined);
     setPreviewFor("");
     setUndo("");
     setKeys((current) =>
       current.filter((key) => options.some((o) => o.key === key)),
     );
-  }, [file, options]);
+  }, [file, optionKeys]);
   const preview = previewFor === signature ? state?.preview : undefined;
   const locked = disabled || !!busy;
-  const filtered = options.filter((o) =>
+  function refresh() {
+    setOpen(true);
+    setKeys([]);
+    setQuery("");
+    setComparison(undefined);
+    void run("sync_refresh", { picks });
+  }
+  useEffect(() => {
+    if (refreshRequested && !locked && file && rows.length) {
+      onRefreshStarted();
+      refresh();
+    }
+  }, [refreshRequested, locked, file, rows]);
+  const filtered = eligible.filter((o) =>
     o.label.toLowerCase().includes(query.toLowerCase().trim()),
   );
 
@@ -131,6 +179,20 @@ export const SyncPanel = memo(function SyncPanel({
         snapshot: JSON.stringify({ ...payload, destination: dest }),
       });
       setState(next);
+      if (action === "sync_refresh") setComparison(next.comparison);
+      else if (action === "sync_apply" && preview) {
+        const added = new Set(preview.add.concat(preview.skipped));
+        setComparison(
+          (previous) =>
+            previous && {
+              ...previous,
+              missing: previous.missing.filter(
+                (pair) => !added.has(pair.spotifyId),
+              ),
+            },
+        );
+      } else if (action !== "sync_preview" && action !== "sync_status")
+        setComparison(undefined);
       if (action === "sync_preview") setPreviewFor(signature);
       if (action === "sync_apply") {
         setKeys([]);
@@ -143,6 +205,7 @@ export const SyncPanel = memo(function SyncPanel({
       if (action === "sync_rollback")
         setNotice("Batch removed from Musync Favourites.");
     } catch (e) {
+      setComparison(undefined);
       setError(String(e));
       // A failed write may have reached Spotify. Re-read the journal before retrying.
       setState(undefined);
@@ -196,22 +259,33 @@ export const SyncPanel = memo(function SyncPanel({
 
   return (
     <section className="syncPanel">
-      <button
-        className="syncToggle"
-        aria-expanded={open}
-        disabled={!!busy}
-        onClick={() => {
-          if (!open) void run("sync_status");
-          setOpen(!open);
-        }}
-      >
-        <ListMusic />
-        <div>
-          <b>Sync to {target}</b>
-          <small>Apple Music → Spotify</small>
-        </div>
-        <ChevronDown />
-      </button>
+      <div className="syncHeading">
+        <button
+          className="syncToggle"
+          aria-expanded={open}
+          disabled={!!busy}
+          onClick={() => {
+            if (!open) void run("sync_status");
+            setOpen(!open);
+          }}
+        >
+          <ListMusic />
+          <div>
+            <b>Sync to {target}</b>
+            <small>Apple Music → Spotify</small>
+          </div>
+          <ChevronDown />
+        </button>
+        <button
+          className="connect compare"
+          disabled={locked || !file || !rows.length}
+          title="Compare Apple favourites with Spotify using saved matches. No songs will be added."
+          onClick={refresh}
+        >
+          <RefreshCw />{" "}
+          {busy === "sync_refresh" ? "Comparing…" : "Refresh & compare"}
+        </button>
+      </div>
       {open && (
         <div className="syncBody">
           <label>
@@ -222,6 +296,7 @@ export const SyncPanel = memo(function SyncPanel({
               onChange={(event) => {
                 const next =
                   event.target.value === "playlist" ? "playlist" : "likes";
+                setComparison(undefined);
                 setDestination(next);
                 setState(undefined);
                 changeSelection([]);
@@ -274,12 +349,60 @@ export const SyncPanel = memo(function SyncPanel({
               </button>
             )}
           </div>
+          {busy === "sync_refresh" && (
+            <small role="status">{pending.sync_refresh}</small>
+          )}
+          {comparison && (
+            <div className="syncPreview">
+              <b>
+                {comparison.missing.length} missing ·{" "}
+                {comparison.checked - comparison.missing.length} already saved
+              </b>
+              <small>
+                {comparison.accountLabel} · {comparison.checked} unique Spotify
+                tracks checked from {comparison.favourites} Apple favourites.
+              </small>
+              <small>
+                {comparison.unresolved} unresolved · {comparison.unsearched}{" "}
+                outside this report. Use catalogue searches to match more
+                favourites.
+              </small>
+              <div className="syncLine">
+                {!!filtered.length && (
+                  <button
+                    disabled={locked}
+                    onClick={() =>
+                      changeSelection(
+                        filtered.slice(0, limit).map((o) => o.key),
+                      )
+                    }
+                  >
+                    Select first {Math.min(limit, filtered.length)} missing
+                  </button>
+                )}
+                <button
+                  disabled={locked}
+                  onClick={() => {
+                    changeSelection([]);
+                    setComparison(undefined);
+                    setQuery("");
+                  }}
+                >
+                  Show all matches
+                </button>
+              </div>
+            </div>
+          )}
           <label>
             <Search />
             <input
               type="search"
               aria-label="Find tracks to sync"
-              placeholder="Find picks or likely matches"
+              placeholder={
+                comparison
+                  ? "Search missing tracks"
+                  : "Find picks or likely matches"
+              }
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -308,7 +431,11 @@ export const SyncPanel = memo(function SyncPanel({
               );
             })}
             {!filtered.length && (
-              <small>No eligible tracks match this search.</small>
+              <small>
+                {comparison && !comparison.missing.length
+                  ? "All compared tracks are saved."
+                  : "No eligible tracks match this search."}
+              </small>
             )}
           </div>
           <div className="syncLine">
@@ -381,7 +508,7 @@ export const SyncPanel = memo(function SyncPanel({
             </div>
           )}
           {error && <p role="alert">{error}</p>}
-          {(busy || notice) && (
+          {busy !== "sync_refresh" && (busy || notice) && (
             <div role="status">{busy ? pending[busy] : notice}</div>
           )}
           {state && (
