@@ -168,3 +168,48 @@ test("catalogue restores a broader grant after restart and exposes only GET sear
   }
   expect(methods).toEqual(["GET", "GET"]);
 });
+
+import { enableSaving } from "./spotify";
+test("write permission survives restarts, rotates and is requested again only after expiry", async () => {
+  const vault = memory();
+  let prompts = 0,
+    issued = 0;
+  const login = () =>
+    enableSaving(
+      client,
+      vault,
+      async (_, init) => {
+        const params = init.body as URLSearchParams;
+        if (params.get("refresh_token") === "revoked")
+          return Response.json({ error: "invalid_grant" }, { status: 400 });
+        if (params.has("refresh_token"))
+          expect(params.get("scope")).toBe(
+            "user-library-read user-library-modify",
+          );
+        return Response.json({
+          access_token: "temporary",
+          refresh_token: "write" + ++issued,
+          scope: "user-library-read user-library-modify",
+          expires_in: 3600,
+        });
+      },
+      async (_, mode) => {
+        expect(mode).toBe("saveLikes");
+        prompts++;
+        return {
+          grant_type: "authorization_code",
+          code: "test",
+          redirect_uri: "local",
+          code_verifier: "test",
+        };
+      },
+    );
+  await login();
+  await login();
+  expect(prompts).toBe(1);
+  expect(await vault.read()).toBe("write2");
+  await vault.save("revoked");
+  await login();
+  expect(prompts).toBe(2);
+  expect(await vault.read()).toBe("write3");
+});

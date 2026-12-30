@@ -60,7 +60,8 @@ const pending = {
     "Connecting to Spotify… Finish sign-in in your browser if prompted.",
   sync_disconnect: "Forgetting access…",
   sync_preview: "Checking the destination for duplicates…",
-  sync_apply: "Saving tracks… Complete Spotify authorisation if prompted.",
+  sync_apply:
+    "Saving tracks… Keep Musync open and complete Spotify authorisation if prompted.",
   sync_rollback: "Undoing this batch…",
 };
 
@@ -137,10 +138,12 @@ export const SyncPanel = memo(function SyncPanel({
     : options;
   const checkedKeys = new Set(keys);
   const selected = eligible.filter((item) => checkedKeys.has(item.key));
-  const selections = selected.slice(0, limit).map(({ appleId, spotifyId }) => ({
-    appleId,
-    spotifyId,
-  }));
+  const selections = (likes ? selected : selected.slice(0, limit)).map(
+    ({ appleId, spotifyId }) => ({
+      appleId,
+      spotifyId,
+    }),
+  );
   const signature = JSON.stringify([destination, file, selections]);
   const uniqueCount = new Set(selections.map((o) => o.spotifyId)).size;
   useEffect(() => {
@@ -349,9 +352,11 @@ export const SyncPanel = memo(function SyncPanel({
             </select>
           </label>
           <small>
-            Select any number of tracks. Preview and confirm up to {limit} at a
-            time. Local picks take priority. To change a match, expand a song
-            below and choose Pick locally.{" "}
+            {likes
+              ? "Select all to preview and confirm the entire selection once."
+              : "Confirm up to 25 playlist tracks at a time."}{" "}
+            Local picks take priority. To change a match, expand a song below
+            and choose Pick locally.{" "}
             {likes
               ? "Dry runs use read-only access. Saving requires a separate confirmation."
               : "Apple Music and Spotify Liked Songs stay unchanged."}
@@ -498,7 +503,9 @@ export const SyncPanel = memo(function SyncPanel({
               onClick={() => run("sync_preview", { selections })}
             >
               {selected.length > limit
-                ? "Preview next " + limit
+                ? likes
+                  ? "Preview all " + selected.length
+                  : "Preview next " + limit
                 : likes
                   ? "Dry run"
                   : "Preview changes"}
@@ -515,8 +522,9 @@ export const SyncPanel = memo(function SyncPanel({
               </small>
               {likes ? (
                 <small>
-                  No changes made. Saving may open Spotify for write access.
-                  Musync won’t automatically unlike songs.
+                  No changes made. On confirmation, Musync remembers Spotify
+                  write access in Keychain. Musync won’t automatically unlike
+                  songs.
                 </small>
               ) : preview.playlistId ? (
                 <small>Private Spotify playlist · {preview.playlistId}</small>
@@ -525,7 +533,14 @@ export const SyncPanel = memo(function SyncPanel({
                   A new private playlist is created only when you add tracks.
                 </small>
               )}
-              {selected.length > limit && (
+              {likes && preview.add.length > limit && (
+                <small>
+                  One confirmation saves all {preview.add.length} songs in{" "}
+                  {Math.ceil(preview.add.length / limit)} batches. Keep Musync
+                  open until it finishes.
+                </small>
+              )}
+              {!likes && selected.length > limit && (
                 <small>
                   This preview covers the first {limit} selected tracks. The
                   rest stay selected for later batches.
@@ -554,8 +569,8 @@ export const SyncPanel = memo(function SyncPanel({
                     run("sync_apply", { previewId: preview.previewId })
                   }
                 >
-                  Add {preview.add.length} to{" "}
-                  {likes ? "Liked Songs" : "Spotify"}
+                  Add {likes && preview.add.length > limit ? "all " : ""}
+                  {preview.add.length} to {likes ? "Liked Songs" : "Spotify"}
                 </button>
               ) : (
                 <div className="syncLine">

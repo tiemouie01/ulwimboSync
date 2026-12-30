@@ -18,6 +18,7 @@ export type Api = {
   remove(id: string, ids: string[], snapshot: string): Promise<string>;
 };
 export type LikesApi = {
+  forgetWriter?(): Promise<void>;
   owner(): Promise<string>;
   membership(ids: string[]): Promise<string[]>;
   prepareSave(selected: string[], ids: string[]): Promise<() => Promise<void>>;
@@ -51,7 +52,13 @@ function alive(pid: number) {
   }
 }
 
-export function ledger(dir: string, api: Api | LikesApi) {
+export function ledger(
+  dir: string,
+  api: Api | LikesApi,
+  pause = async () => {
+    await Bun.sleep(2000);
+  },
+) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, "membership" in api ? "likes.sqlite" : "sync.sqlite");
   closeSync(openSync(file, "a", 0o600));
@@ -162,7 +169,7 @@ export function ledger(dir: string, api: Api | LikesApi) {
         const unique = [...new Set(ids)];
         if (
           !unique.length ||
-          unique.length > 25 ||
+          (!("membership" in api) && unique.length > 25) ||
           unique.some(
             (id) => typeof id !== "string" || !/^[A-Za-z0-9]{22}$/.test(id),
           )
@@ -175,9 +182,14 @@ export function ledger(dir: string, api: Api | LikesApi) {
           "membership" in api
             ? undefined
             : latest && (await read(latest.playlistId));
-        const present = new Set(
-          "membership" in api ? await api.membership(unique) : playlist?.ids,
-        );
+        const present = new Set(playlist?.ids);
+        if ("membership" in api) {
+          for (let i = 0; i < unique.length; i += 40) {
+            if (i) await pause();
+            for (const id of await api.membership(unique.slice(i, i + 40)))
+              present.add(id);
+          }
+        }
         const add = unique.filter((id) => !present.has(id));
         const skipped = unique.filter((id) => present.has(id));
         plan = {
@@ -199,10 +211,58 @@ export function ledger(dir: string, api: Api | LikesApi) {
         if (owner !== (await api.owner()))
           throw Error("Spotify account changed. Preview again.");
         if (!add.length) return;
-        const commitLikes =
-          "membership" in api
-            ? await api.prepareSave(preview.selected, add)
-            : undefined;
+        if ("membership" in api) {
+          // Only the missing IDs shown in the approved preview may be saved.
+          // Journal each request separately so a later failure never loses progress.
+          let expected = latest;
+          let completed = 0;
+          try {
+            for (let i = 0; i < add.length; i += 25) {
+              if (i) await pause();
+              const ids = add.slice(i, i + 25);
+              const commit = await api.prepareSave(
+                preview.selected.length <= 25 ? preview.selected : ids,
+                ids,
+              );
+              const entry: JournalEntry = {
+                id: randomUUID(),
+                owner,
+                playlistId: "likes",
+                at: Date.now(),
+                ids,
+                status: "pending",
+                pid: process.pid,
+              };
+              db.transaction(() => {
+                if (JSON.stringify(current(owner)[0]) !== expected)
+                  throw Error("Sync history changed. Preview again.");
+                save(entry);
+              }).immediate();
+              try {
+                await commit();
+                entry.status = "applied";
+                save(entry);
+              } catch (error) {
+                if (rejected(error))
+                  db.run("DELETE FROM history WHERE id=?", [entry.id]);
+                else save({ ...entry, status: "uncertain" });
+                throw error;
+              }
+              completed += ids.length;
+              expected = JSON.stringify(entry);
+            }
+          } catch (error) {
+            if (error instanceof Error && add.length > 25)
+              error.message =
+                completed +
+                " of " +
+                add.length +
+                " additions confirmed. Refresh & compare before retrying. " +
+                error.message;
+            throw error;
+          }
+          return;
+        }
         if (playlist) {
           const remote = await read(playlist.id);
           if (
@@ -214,7 +274,7 @@ export function ledger(dir: string, api: Api | LikesApi) {
         const entry: JournalEntry = {
           id: randomUUID(),
           owner,
-          playlistId: "membership" in api ? "likes" : (playlist?.id ?? ""),
+          playlistId: playlist?.id ?? "",
           at: Date.now(),
           ids: add,
           status: "pending",
@@ -226,11 +286,6 @@ export function ledger(dir: string, api: Api | LikesApi) {
           save(entry);
         }).immediate();
         try {
-          if ("membership" in api) {
-            await commitLikes!();
-            save({ ...entry, status: "applied" });
-            return;
-          }
           if (!playlist) {
             entry.playlistId = await api.create();
             if (!entry.playlistId)

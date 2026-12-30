@@ -44,7 +44,8 @@ export async function libraryRequest(
 }
 
 import { playlistApi } from "./playlist";
-import { enableSaving } from "./spotify";
+import { enableSaving, ExpiredSession } from "./spotify";
+import type { TokenStore } from "./keychain";
 
 // Liked Songs has no playlist snapshot. Compare membership of the exact
 // selection again immediately before saving, with a separately consented token.
@@ -53,15 +54,23 @@ export function likesApi(
   clientId: string,
   request: Request = fetch,
   authorize = enableSaving,
+  writeStore?: TokenStore,
 ) {
   const profile = playlistApi(readToken, request);
   let owner = "";
 
+  let verifiedAccess: string | undefined;
   let writer: (() => Promise<string>) | undefined;
   return {
     accountLabel: profile.accountLabel,
+    async forgetWriter() {
+      writer = undefined;
+      verifiedAccess = undefined;
+      await writeStore?.remove();
+    },
     async owner() {
       owner = await profile.owner();
+      verifiedAccess = undefined;
 
       return owner;
     },
@@ -78,12 +87,24 @@ export function likesApi(
     async prepareSave(selected: string[], ids: string[]) {
       if (!owner || !ids.length) throw Error("Preview Liked Songs again.");
 
-      writer ??= await authorize(clientId);
-      const access = await writer();
-      const account = await playlistApi(async () => access, request).owner();
-      if (account !== owner) {
-        writer = undefined;
-        throw Error("Spotify account changed. Preview Liked Songs again.");
+      let access: string;
+      try {
+        writer ??= await authorize(clientId, writeStore);
+        access = await writer();
+      } catch (error) {
+        if (!(error instanceof ExpiredSession)) throw error;
+        await this.forgetWriter();
+        throw Error(
+          "Liked Songs write access expired. Preview again to reconnect.",
+        );
+      }
+      if (verifiedAccess !== access) {
+        const account = await playlistApi(async () => access, request).owner();
+        if (account !== owner) {
+          await this.forgetWriter();
+          throw Error("Spotify account changed. Preview Liked Songs again.");
+        }
+        verifiedAccess = access;
       }
       const existing = await libraryRequest(access, selected, "GET", request);
       if (

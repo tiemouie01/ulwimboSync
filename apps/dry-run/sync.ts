@@ -26,9 +26,9 @@ function resolve(rows: SavedRow[], current: Track[], selections: Selection[]) {
   if (
     !Array.isArray(selections) ||
     !selections.length ||
-    selections.length > 25
+    selections.length > current.length
   )
-    throw Error("Select 1 to 25 favourites.");
+    throw Error("Select current Apple favourites.");
   const results = new Map<string, Result>();
   for (const row of carryForward(current, rows))
     for (const item of row.results) results.set(item.track.id, item);
@@ -85,7 +85,10 @@ export function syncSession(
         throw Error("Connect the selected Spotify destination first.");
       return token();
     });
-    return ledger(dir, api);
+    return ledger(dir, api, async () => {
+      await Bun.sleep(2000);
+      checkCooldown(cooldown);
+    });
   }
   function clearSession() {
     token = undefined;
@@ -110,6 +113,7 @@ export function syncSession(
       if (action === "sync_disconnect") {
         clearSession();
         restoreCredential = undefined;
+        if ("membership" in api) await api.forgetWriter?.();
         await vault.remove();
         saved = false;
         return status();

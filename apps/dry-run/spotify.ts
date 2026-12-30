@@ -127,9 +127,35 @@ export function connectLikes(
   return sessionToken("likes", clientId, store, saved);
 }
 
-// Write consent is requested only after a confirmed preview. Keep it in memory.
-export function enableSaving(clientId: string) {
-  return sessionToken("saveLikes", clientId);
+// Restore the write grant only after the user confirms a preview.
+export async function enableSaving(
+  clientId: string,
+  store?: TokenStore,
+  request: RequestToken = fetch,
+  authorize = signIn,
+) {
+  const saved = await store?.read();
+  try {
+    return await sessionToken(
+      "saveLikes",
+      clientId,
+      store,
+      saved ?? undefined,
+      request,
+      authorize,
+    );
+  } catch (error) {
+    if (!(saved && error instanceof ExpiredSession)) throw error;
+    await store?.remove();
+    return sessionToken(
+      "saveLikes",
+      clientId,
+      store,
+      undefined,
+      request,
+      authorize,
+    );
+  }
 }
 
 async function sessionToken(

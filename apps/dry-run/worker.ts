@@ -1,6 +1,6 @@
 import { likesApi } from "./likes";
 import { connectLikes } from "./spotify";
-import { likesKeychain } from "./keychain";
+import { likesKeychain, likesWriteKeychain } from "./keychain";
 import { syncSession } from "./sync";
 import { batch, batchSize } from "./batch";
 import { createInterface } from "node:readline";
@@ -209,7 +209,8 @@ if (import.meta.main) {
     cooldown,
     likesKeychain(clientId),
     connectLikes,
-    (get) => likesApi(get, clientId),
+    (get) =>
+      likesApi(get, clientId, fetch, undefined, likesWriteKeychain(clientId)),
   );
   // The native bridge serialises requests. Keep replies in input order.
   for await (const line of lines) {

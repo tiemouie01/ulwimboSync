@@ -16,6 +16,10 @@ export function likesKeychain(clientId: string): TokenStore {
   return tokenStore("app.musync.desktop.spotify.likes", clientId);
 }
 
+export function likesWriteKeychain(clientId: string): TokenStore {
+  return tokenStore("app.musync.desktop.spotify.likes.write", clientId);
+}
+
 function tokenStore(service: string, clientId: string): TokenStore {
   const key = { service, name: clientId };
   return {

@@ -126,3 +126,60 @@ test("refresh pages through unique IDs without creating a write preview", async 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("one confirmation handles the entire selection, skips duplicates and stops on rate limit", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "musync-all-"));
+  const ids = Array.from({ length: 164 }, (_, i) =>
+    String(i).padStart(22, "0"),
+  );
+  const saved = new Set<string>([ids[0]]);
+  const writes: number[] = [];
+  const reads: number[] = [];
+  let fail = true,
+    pauses = 0;
+  const log = ledger(
+    dir,
+    {
+      async owner() {
+        return "account";
+      },
+      async membership(page) {
+        reads.push(page.length);
+        return page.filter((id) => saved.has(id));
+      },
+      async prepareSave(selected, add) {
+        expect(add.every((id) => selected.includes(id) && !saved.has(id))).toBe(
+          true,
+        );
+        return async () => {
+          if (writes.length === 1 && fail) throw new RateLimit("60");
+          writes.push(add.length);
+          add.forEach((id) => saved.add(id));
+        };
+      },
+    },
+    async () => {
+      pauses++;
+    },
+  );
+  try {
+    const preview = await log.preview([...ids, ids[2]]);
+    expect(preview.add).toEqual(ids.slice(1));
+    expect(reads).toEqual([40, 40, 40, 40, 4]);
+    expect(writes).toEqual([]);
+    await expect(log.apply()).rejects.toThrow("25 of 163");
+    expect(writes).toEqual([25]);
+    expect(log.history()).toHaveLength(1);
+    await expect(log.apply()).rejects.toThrow("Preview");
+    fail = false;
+    expect((await log.preview(ids)).add).toEqual(ids.slice(26));
+    await log.apply();
+    expect(writes).toEqual([25, 25, 25, 25, 25, 25, 13]);
+    expect(saved.size).toBe(164);
+    expect(pauses).toBe(14);
+    expect(log.history().every((e) => e.status === "applied")).toBe(true);
+  } finally {
+    log.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
