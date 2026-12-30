@@ -44,7 +44,7 @@ export async function libraryRequest(
 }
 
 import { playlistApi } from "./playlist";
-import { enableSaving, ExpiredSession } from "./spotify";
+import { enableSaving, ExpiredSession, SavingRequired } from "./spotify";
 import type { TokenStore } from "./keychain";
 
 // Liked Songs has no playlist snapshot. Compare membership of the exact
@@ -61,12 +61,40 @@ export function likesApi(
 
   let verifiedAccess: string | undefined;
   let writer: (() => Promise<string>) | undefined;
+  async function forgetWriter() {
+    writer = undefined;
+    verifiedAccess = undefined;
+    await writeStore?.remove();
+  }
+  async function verifyWriter(interactive: boolean) {
+    let access: string;
+    try {
+      writer ??= await authorize(clientId, writeStore, interactive);
+      access = await writer();
+    } catch (error) {
+      if (!(error instanceof ExpiredSession)) throw error;
+      await forgetWriter();
+      throw new SavingRequired();
+    }
+    if (verifiedAccess !== access) {
+      const account = await playlistApi(async () => access, request).owner();
+      if (account !== owner) {
+        await forgetWriter();
+        throw Error("Spotify account changed. Preview Liked Songs again.");
+      }
+      verifiedAccess = access;
+    }
+    return access;
+  }
   return {
     accountLabel: profile.accountLabel,
-    async forgetWriter() {
-      writer = undefined;
-      verifiedAccess = undefined;
-      await writeStore?.remove();
+    forgetWriter,
+    async hasSaving() {
+      return !!writer || !!(await writeStore?.read());
+    },
+    async checkSaving(interactive: boolean) {
+      await this.owner();
+      await verifyWriter(interactive);
     },
     async owner() {
       owner = await profile.owner();
@@ -87,25 +115,7 @@ export function likesApi(
     async prepareSave(selected: string[], ids: string[]) {
       if (!owner || !ids.length) throw Error("Preview Liked Songs again.");
 
-      let access: string;
-      try {
-        writer ??= await authorize(clientId, writeStore);
-        access = await writer();
-      } catch (error) {
-        if (!(error instanceof ExpiredSession)) throw error;
-        await this.forgetWriter();
-        throw Error(
-          "Liked Songs write access expired. Preview again to reconnect.",
-        );
-      }
-      if (verifiedAccess !== access) {
-        const account = await playlistApi(async () => access, request).owner();
-        if (account !== owner) {
-          await this.forgetWriter();
-          throw Error("Spotify account changed. Preview Liked Songs again.");
-        }
-        verifiedAccess = access;
-      }
+      const access = await verifyWriter(false);
       const existing = await libraryRequest(access, selected, "GET", request);
       if (
         JSON.stringify(selected.filter((id) => !existing.includes(id))) !==

@@ -18,6 +18,8 @@ export type Api = {
   remove(id: string, ids: string[], snapshot: string): Promise<string>;
 };
 export type LikesApi = {
+  hasSaving?(): Promise<boolean>;
+  checkSaving?(interactive: boolean): Promise<void>;
   forgetWriter?(): Promise<void>;
   owner(): Promise<string>;
   membership(ids: string[]): Promise<string[]>;

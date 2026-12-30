@@ -6,7 +6,7 @@ import type { Track } from "./match";
 import { playlistApi } from "./playlist";
 import type { SavedRow } from "./plan";
 import { carryForward } from "./snapshot";
-import { connectPlaylist, ExpiredSession } from "./spotify";
+import { connectPlaylist, ExpiredSession, SavingRequired } from "./spotify";
 
 type Selection = { appleId: string; spotifyId: string };
 type Request = {
@@ -66,6 +66,7 @@ export function syncSession(
 ) {
   let token: (() => Promise<string>) | undefined;
   let saved = false;
+  let saving: "unchecked" | "ready" | "required" = "unchecked";
   // Cache only the result of a pending restore until login consumes it.
   // An active session already owns its rotating refresh token.
   let restoreCredential: string | null | undefined;
@@ -91,6 +92,7 @@ export function syncSession(
     });
   }
   function clearSession() {
+    saving = "unchecked";
     token = undefined;
     pending = undefined;
     log?.close();
@@ -100,12 +102,21 @@ export function syncSession(
     log ??= openLog();
     const status = () => ({
       connected: !!token,
+      saving,
       saved,
       history: log!.history(),
     });
     try {
       if (action === "sync_status") {
         if (!token) saved = !!clientId && !!(await credential());
+        return status();
+      }
+      if (action === "sync_check_saving" || action === "sync_enable_saving") {
+        checkCooldown(cooldown);
+        if (!token || !("membership" in api) || !api.checkSaving)
+          throw Error("Connect Liked Songs first.");
+        await api.checkSaving(action === "sync_enable_saving");
+        saving = "ready";
         return status();
       }
       const prior = pending;
@@ -182,6 +193,17 @@ export function syncSession(
         const selections = payload.selections;
         const ids = resolve(read(file), current, selections);
         const preview = await log.preview(ids);
+        if (
+          "membership" in api &&
+          api.hasSaving &&
+          preview.add.length &&
+          saving !== "ready"
+        ) {
+          // A locked Keychain must not block a read-only preview.
+          const available = await api.hasSaving().catch(() => undefined);
+          if (available !== undefined)
+            saving = available ? "unchecked" : "required";
+        }
         pending = {
           id: randomUUID(),
           file,
@@ -207,11 +229,13 @@ export function syncSession(
           throw Error("Preview your selection again before applying.");
         resolve(read(file), current, prior.selections);
         await log.apply();
+        if ("membership" in api) saving = "ready";
       } else if (action === "sync_rollback") {
         await log.rollback(payload.entryId);
       } else throw Error("Unsupported sync request.");
       return status();
     } catch (error) {
+      if (error instanceof SavingRequired) saving = "required";
       if (error instanceof RateLimit) saveCooldown(cooldown, error);
       if (error instanceof ExpiredSession) {
         clearSession();

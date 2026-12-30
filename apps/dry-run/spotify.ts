@@ -127,14 +127,22 @@ export function connectLikes(
   return sessionToken("likes", clientId, store, saved);
 }
 
-// Restore the write grant only after the user confirms a preview.
+export class SavingRequired extends Error {
+  constructor() {
+    super("Enable saving in Spotify before adding songs.");
+  }
+}
+
+// Only the explicit permission button can start browser OAuth.
 export async function enableSaving(
   clientId: string,
   store?: TokenStore,
+  interactive = false,
   request: RequestToken = fetch,
   authorize = signIn,
 ) {
   const saved = await store?.read();
+  if (!saved && !interactive) throw new SavingRequired();
   try {
     return await sessionToken(
       "saveLikes",
@@ -147,14 +155,7 @@ export async function enableSaving(
   } catch (error) {
     if (!(saved && error instanceof ExpiredSession)) throw error;
     await store?.remove();
-    return sessionToken(
-      "saveLikes",
-      clientId,
-      store,
-      undefined,
-      request,
-      authorize,
-    );
+    throw new SavingRequired();
   }
 }
 

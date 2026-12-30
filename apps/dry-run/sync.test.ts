@@ -212,3 +212,70 @@ test("reopening the panel and refreshing reuse a single Keychain read", async ()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("explicit saving permission preserves the preview and never commits it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "musync-permission-"));
+  const checks: boolean[] = [];
+  let writes = 0;
+  const handle = syncSession(
+    "app",
+    () => rows,
+    join(dir, "cooldown"),
+    {
+      async read() {
+        return "saved";
+      },
+      async save() {},
+      async remove() {},
+    },
+    async () => async () => "read",
+    () => ({
+      accountLabel: () => "Demo",
+      async owner() {
+        return "demo";
+      },
+      async membership() {
+        return [];
+      },
+      async hasSaving() {
+        return false;
+      },
+      async checkSaving(interactive: boolean) {
+        checks.push(interactive);
+      },
+      async prepareSave() {
+        return async () => {
+          writes++;
+        };
+      },
+    }),
+    dir,
+  );
+  try {
+    await handle({ action: "sync_connect" });
+    const result = await handle({
+      action: "sync_preview",
+      file,
+      current: [track],
+      snapshot: JSON.stringify({ selections }),
+    });
+    if (!("preview" in result)) throw Error("No preview");
+    expect(result.saving).toBe("required");
+    expect(checks).toEqual([]);
+    expect((await handle({ action: "sync_enable_saving" })).saving).toBe(
+      "ready",
+    );
+    await handle({ action: "sync_check_saving" });
+    expect(checks).toEqual([true, false]);
+    expect(writes).toBe(0);
+    await handle({
+      action: "sync_apply",
+      file,
+      current: [track],
+      snapshot: JSON.stringify({ previewId: result.preview.previewId }),
+    });
+    expect(writes).toBe(1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

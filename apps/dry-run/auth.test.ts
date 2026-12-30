@@ -170,14 +170,15 @@ test("catalogue restores a broader grant after restart and exposes only GET sear
 });
 
 import { enableSaving } from "./spotify";
-test("write permission survives restarts, rotates and is requested again only after expiry", async () => {
+test("saving never launches OAuth without an explicit permission action", async () => {
   const vault = memory();
   let prompts = 0,
     issued = 0;
-  const login = () =>
+  const login = (interactive = false) =>
     enableSaving(
       client,
       vault,
+      interactive,
       async (_, init) => {
         const params = init.body as URLSearchParams;
         if (params.get("refresh_token") === "revoked")
@@ -204,12 +205,16 @@ test("write permission survives restarts, rotates and is requested again only af
         };
       },
     );
-  await login();
+  await expect(login()).rejects.toThrow("Enable saving");
+  expect(prompts).toBe(0);
+  await login(true);
   await login();
   expect(prompts).toBe(1);
   expect(await vault.read()).toBe("write2");
   await vault.save("revoked");
-  await login();
+  await expect(login()).rejects.toThrow("Enable saving");
+  expect(prompts).toBe(1);
+  await login(true);
   expect(prompts).toBe(2);
   expect(await vault.read()).toBe("write3");
 });

@@ -48,6 +48,7 @@ type Comparison = {
 type State = {
   comparison?: Comparison;
   connected: boolean;
+  saving: "unchecked" | "ready" | "required";
   saved: boolean;
   history: Entry[];
   preview?: Preview;
@@ -58,10 +59,11 @@ const pending = {
   sync_status: "Loading local history…",
   sync_connect:
     "Connecting to Spotify… Finish sign-in in your browser if prompted.",
+  sync_check_saving: "Checking saved access without opening a browser…",
+  sync_enable_saving: "Approve saving in your browser, then return to Musync.",
   sync_disconnect: "Forgetting access…",
   sync_preview: "Checking the destination for duplicates…",
-  sync_apply:
-    "Saving tracks… Keep Musync open and complete Spotify authorisation if prompted.",
+  sync_apply: "Saving tracks… Keep Musync open.",
   sync_rollback: "Undoing this batch…",
 };
 
@@ -209,10 +211,12 @@ export const SyncPanel = memo(function SyncPanel({
     dest = destination,
   ) {
     if (busy) return;
+    const permission =
+      action === "sync_check_saving" || action === "sync_enable_saving";
     setBusy(action);
     setError("");
     setNotice("");
-    setPreviewFor("");
+    if (!permission) setPreviewFor("");
     setUndo("");
     try {
       const next = await invoke<State>("spotify", {
@@ -220,6 +224,11 @@ export const SyncPanel = memo(function SyncPanel({
         file,
         snapshot: JSON.stringify({ ...payload, destination: dest }),
       });
+      if (permission) {
+        setState({ ...next, preview });
+        setNotice("Saving enabled. No songs were added.");
+        return;
+      }
       setState(next);
       if (action === "sync_refresh" && next.comparison) {
         setComparison(next.comparison);
@@ -239,6 +248,15 @@ export const SyncPanel = memo(function SyncPanel({
       if (action === "sync_rollback")
         setNotice("Batch removed from Musync Favourites.");
     } catch (e) {
+      if (permission) {
+        const local = await invoke<State>("spotify", {
+          action: "sync_status",
+          snapshot: JSON.stringify({ destination: dest }),
+        }).catch(() => undefined);
+        if (local) setState({ ...local, preview });
+        setError(String(e));
+        return;
+      }
       setComparison(undefined);
       setError(String(e));
       // A failed write may have reached Spotify. Re-read the journal before retrying.
@@ -290,6 +308,23 @@ export const SyncPanel = memo(function SyncPanel({
       </ul>
     );
   }
+
+  const savingControl =
+    state?.saving === "ready" ? (
+      <b>Saving enabled</b>
+    ) : state?.saving === "required" ? (
+      <button
+        className="connect"
+        disabled={locked}
+        onClick={() => run("sync_enable_saving")}
+      >
+        Enable saving in browser
+      </button>
+    ) : (
+      <button disabled={locked} onClick={() => run("sync_check_saving")}>
+        Check saved access
+      </button>
+    );
 
   return (
     <section className="syncPanel">
@@ -382,6 +417,7 @@ export const SyncPanel = memo(function SyncPanel({
                 {likes ? "Liked Songs connected" : "Playlist access enabled"}
               </b>
             )}
+            {likes && state?.connected && savingControl}
             {(state?.connected || state?.saved) && (
               <button disabled={!!busy} onClick={() => run("sync_disconnect")}>
                 Forget {likes ? "Liked Songs" : "playlist"} access
@@ -522,9 +558,9 @@ export const SyncPanel = memo(function SyncPanel({
               </small>
               {likes ? (
                 <small>
-                  No changes made. On confirmation, Musync remembers Spotify
-                  write access in Keychain. Musync won’t automatically unlike
-                  songs.
+                  {state?.saving === "required"
+                    ? "Approve saving in Spotify first. Musync stores access in Keychain. You’ll confirm the songs separately."
+                    : "No changes made. Adding songs uses saved access and won’t open your browser."}
                 </small>
               ) : preview.playlistId ? (
                 <small>Private Spotify playlist · {preview.playlistId}</small>
@@ -533,13 +569,15 @@ export const SyncPanel = memo(function SyncPanel({
                   A new private playlist is created only when you add tracks.
                 </small>
               )}
-              {likes && preview.add.length > limit && (
-                <small>
-                  One confirmation saves all {preview.add.length} songs in{" "}
-                  {Math.ceil(preview.add.length / limit)} batches. Keep Musync
-                  open until it finishes.
-                </small>
-              )}
+              {likes &&
+                state?.saving !== "required" &&
+                preview.add.length > limit && (
+                  <small>
+                    One confirmation saves all {preview.add.length} songs in{" "}
+                    {Math.ceil(preview.add.length / limit)} batches. Keep Musync
+                    open until it finishes.
+                  </small>
+                )}
               {!likes && selected.length > limit && (
                 <small>
                   This preview covers the first {limit} selected tracks. The
@@ -561,7 +599,9 @@ export const SyncPanel = memo(function SyncPanel({
                   {trackList(preview.skipped)}
                 </details>
               )}
-              {preview.add.length ? (
+              {preview.add.length && likes && state?.saving === "required" ? (
+                savingControl
+              ) : preview.add.length ? (
                 <button
                   className="connect"
                   disabled={locked || !state?.connected}
