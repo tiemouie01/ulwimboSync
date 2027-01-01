@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "cd apps/desktop && bun run tauri dev",
     "build": "cd apps/desktop && bun run tauri build",
+    "build:local": "bun run build && sh scripts/sign-local.sh",
     "dry-run": "bun apps/dry-run/index.ts",
     "report": "bun apps/dry-run/report.ts",
     "benchmark": "bun apps/dry-run/benchmark.ts",

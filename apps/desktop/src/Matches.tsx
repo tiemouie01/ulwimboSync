@@ -7,7 +7,6 @@ import {
   Clock3,
   ExternalLink,
   Search,
-  RefreshCw,
   Play,
   Pause,
   Link2,
@@ -76,7 +75,17 @@ function time(seconds: number) {
   return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
 }
 
-export function Matches({ visible }: { visible: boolean }) {
+export function Matches({
+  visible,
+  favouritesRead,
+  refreshRequested,
+  onRefreshStarted,
+}: {
+  visible: boolean;
+  favouritesRead?: { at: number; count: number };
+  refreshRequested: boolean;
+  onRefreshStarted: () => void;
+}) {
   const [state, setState] = useState<State>();
   const [file, setFile] = useState("");
   const [report, setReport] = useState<Report>();
@@ -147,7 +156,7 @@ export function Matches({ visible }: { visible: boolean }) {
     setReport(undefined);
   }, [file]);
   useEffect(() => {
-    if (!selected || !visible) return;
+    if (!selected || !visible || busy) return;
     let ignore = false;
     call<Report>("read", file)
       .then((data) => {
@@ -160,6 +169,21 @@ export function Matches({ visible }: { visible: boolean }) {
       ignore = true;
     };
   }, [file, selected?.updated, visible, busy]);
+  useEffect(() => {
+    if (
+      refreshRequested &&
+      visible &&
+      state &&
+      !busy &&
+      (!state.files.length || paused || !state.configured || error)
+    ) {
+      onRefreshStarted();
+      if (!state.files.length)
+        setError(
+          "Run a catalogue search to create your first report before comparing libraries.",
+        );
+    }
+  }, [visible, refreshRequested, state, busy, paused, error]);
   const rows = report?.results ?? [];
   const matches = (row: Row, key: Filter) =>
     key === "all" ||
@@ -303,6 +327,12 @@ export function Matches({ visible }: { visible: boolean }) {
           </>
         )}
       </section>
+      {favouritesRead && (
+        <small>
+          Apple Music · {favouritesRead.count.toLocaleString()} favourites ·
+          Read {date(favouritesRead.at)}
+        </small>
+      )}
       <div className="reportBar">
         {state?.files.length ? (
           <select
@@ -313,8 +343,10 @@ export function Matches({ visible }: { visible: boolean }) {
             {!selected && <option value={file}>Preparing report…</option>}
             {state.files.map((f) => (
               <option key={f.name} value={f.name}>
-                {f.name.includes(".recheck.") ? "Recheck" : "Favourites"} ·{" "}
-                {date(f.updated)}
+                {f.name.includes(".recheck.")
+                  ? "Saved recheck"
+                  : "Saved catalogue report"}{" "}
+                · {date(f.updated)}
               </option>
             ))}
           </select>
@@ -324,10 +356,9 @@ export function Matches({ visible }: { visible: boolean }) {
         <button
           disabled={busy}
           onClick={() => action("status")}
-          title="Refresh saved reports"
-          aria-label="Refresh saved reports"
+          title="Reload local report files without contacting Spotify"
         >
-          <RefreshCw />
+          Reload reports
         </button>
       </div>
       <SyncPanel
@@ -335,7 +366,11 @@ export function Matches({ visible }: { visible: boolean }) {
         file={file}
         rows={rows}
         picks={picks}
-        disabled={busy || phase !== "idle" || paused || !state?.configured}
+        refreshRequested={refreshRequested}
+        onRefreshStarted={onRefreshStarted}
+        disabled={
+          busy || phase !== "idle" || paused || !state?.configured || !report
+        }
       />
       {!report ? (
         <p>
@@ -394,8 +429,12 @@ export function Matches({ visible }: { visible: boolean }) {
             );
             // A saved choice can move outside the top three on replay.
             const picked = picks[t.id];
-            if (picked && /^[A-Za-z0-9]{22}$/.test(picked) &&
-                !ids.includes(picked) && row.evidence?.some((e) => e.id === picked))
+            if (
+              picked &&
+              /^[A-Za-z0-9]{22}$/.test(picked) &&
+              !ids.includes(picked) &&
+              row.evidence?.some((e) => e.id === picked)
+            )
               ids.push(picked);
             return (
               <Fragment key={t.id}>

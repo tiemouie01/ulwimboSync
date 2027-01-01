@@ -1,6 +1,6 @@
 # ulwimboSync
 
-ulwimboSync reads Apple Music favourites on macOS, checks Spotify catalogue matches and can add approved songs to a dedicated private Spotify playlist. Apple Music and Spotify Liked Songs stay unchanged.
+ulwimboSync reads Apple Music favourites on macOS, checks Spotify catalogue matches and can add approved songs to Spotify Liked Songs (default) or a dedicated private playlist. Apple Music stays read-only.
 
 ## Review in ulwimboSync
 
@@ -8,15 +8,33 @@ Open **Spotify matches** to review saved reports offline. Filter by outcome, sea
 
 Configure the public client ID as described below and restart ulwimboSync. **Connect catalogue** opens browser sign-in. The desktop helper stores only the Spotify refresh token in macOS Keychain under `app.ulwimbosync.desktop.spotify`, keyed by client ID. Access tokens stay in memory. On launch the helper exchanges the saved token for a new access token without starting a catalogue search. **Disconnect catalogue** removes the saved sign-in and clears the local session. **Run up to 25 searches** reads current favourites and resumes the matching snapshot. For a new snapshot, select your prior full report first to reuse tracks whose Apple ID, title, artist, album and duration still match. Only reuse reports from the same account and market. **Recheck** runs updated queries for unresolved tracks in a separate report. **Pause** lets an in-flight search finish. Searches stay disabled during a cooldown.
 
-If Keychain is locked or Spotify is temporarily unavailable, saved reports stay accessible. Use **Retry saved sign-in** once access returns. If Spotify rejects the refresh token as expired or revoked, use **Connect catalogue** again. A rebuilt local helper may prompt for Keychain access.
+If Keychain is locked or Spotify is temporarily unavailable, saved reports stay accessible. Use **Retry saved sign-in** once access returns. If Spotify rejects the refresh token as expired or revoked, use **Connect catalogue** again. Catalogue sign-in accepts previously approved Spotify permissions and exposes only catalogue search. Each sync destination still checks its own required permissions. The sync panel reuses its active session across refreshes. Spotify can require sign-in again if the grant expires or is revoked.
+
+macOS may prompt separately for each Keychain entry when the helper’s signing identity changes. For your trusted local build, **Always Allow** on the specific ulwimboSync Keychain prompt lets that signed helper read that item again. **Allow Once** covers a single request. Keep unrelated Keychain permissions unchanged.
 
 Local builds share the checkout's ignored `.ulwimbosync/` folder and `.env` with the CLI. Use one runner at a time. The helper is compiled with Bun during the native build and adds roughly 57 MiB to the Mac app. If the original checkout is unavailable, the app uses its application data folder and reads the client ID from the environment.
 
 ## Sync selected favourites to Spotify
 
+**Refresh & compare** rereads current Apple favourites and checks the selected report’s likely matches and local picks against your chosen Spotify destination. It opens sign-in if needed. The Favourites view also offers **Refresh & compare with Spotify**. The comparison shows missing tracks, skips already saved IDs and excludes changed or removed favourites. Liked Songs checks use groups of 40 with a two-second pause between groups. No songs are saved during refresh. Use **Select all missing** to queue the entire list. With a search filter, **Select all results** adds just the visible matches and preserves hidden selections. For Liked Songs, choose **Preview all** and review the account and additions. **Add all** confirms the full preview once. ulwimboSync automatically processes groups of up to 25 with a two-second pause between groups. Each group has its own history entry. If interrupted or rate limited, run **Refresh & compare** again to find remaining tracks before confirming a new preview. Private playlists still use individual batch confirmations.
+
+The Apple Music read time, saved catalogue report date and last successful Spotify comparison are separate. Restarting rereads Apple favourites. Refreshing does not change the saved catalogue date. Selections last only while the panel is mounted and are cleared on refresh or a destination change.
+
+**Reload reports** only reloads local files. **Refresh Apple Music** only updates the Apple view. For new songs outside the selected report use **Run up to 25 searches** separately to control catalogue usage.
+
+**Liked Songs** is the default each time the panel mounts. Expand **Sync to Liked Songs** and use **Read Liked Songs** for separate read-only consent. Select likely matches or local picks, then **Dry run**. The preview checks the current Apple favourites, collapses duplicate Spotify IDs and shows which recordings are already liked. Check the destination account and versions before proceeding. Different releases can have different IDs.
+
+**Check saved access** silently verifies the saved Spotify permission and account without adding songs. Only **Enable saving in browser** can launch write authorisation. It never adds tracks. **Add … to Liked Songs** uses saved access only and rechecks the account and membership before saving. The read and write refresh tokens use separate Keychain entries. If write access expires or is revoked, enable saving again before retrying. **Forget Liked Songs access** clears both local credentials. History lives in `.ulwimbosync/likes.sqlite`. ulwimboSync never automatically unlikes tracks. To remove a like, use Spotify. Switching destinations clears your selection and preview.
+
+For a full read-only check of likely matches in a saved report, run `bun apps/dry-run/likes-preview.ts .ulwimbosync/<snapshot>.jsonl`. This command uses a temporary read-only session, checks up to 40 IDs per request with two seconds between batches, and saves a private `.likes.csv` alongside the report. It excludes desktop overrides and unresolved tracks. Add `--offline` to count eligible IDs without Spotify access.
+
+### Optional private playlist
+
+Choose **ulwimboSync Favourites · private playlist** from the destination menu. Playlist permissions and history are separate.
+
 1. In **Spotify matches**, choose a saved report. Expand ambiguous tracks and **Pick locally** to approve a candidate. Unresolved reviews stay out of the selection list.
-2. Expand **Sync to ulwimboSync Favourites**. **Enable playlist access** requests `playlist-read-private` and `playlist-modify-private`. These scopes cover private playlists generally. ulwimboSync restricts writes to its own dedicated playlist. A separate Keychain entry under `app.ulwimbosync.desktop.spotify.playlist` supports **Restore playlist access**. **Forget playlist access** clears that local credential independently of catalogue sign-in.
-3. Select up to 25 favourites, then **Preview changes**. Check the destination account, additions and skipped IDs. Preview reads Spotify without running catalogue searches. Duplicate Spotify IDs are collapsed, but different editions can have different IDs.
+2. **Enable playlist access** requests `playlist-read-private` and `playlist-modify-private`. These scopes cover private playlists generally. ulwimboSync restricts writes to its own dedicated playlist. A separate Keychain entry under `app.ulwimbosync.desktop.spotify.playlist` supports **Restore playlist access**. **Forget playlist access** clears that local credential independently of catalogue sign-in.
+3. Select favourites, then **Preview changes**. Check the destination account, additions and skipped IDs. Preview reads Spotify without running catalogue searches. Duplicate Spotify IDs are collapsed, but different editions can have different IDs.
 4. Confirm with **Add … to Spotify** within five minutes. Only the first confirmed batch creates the private **ulwimboSync Favourites** playlist. ulwimboSync remembers its ID per Spotify account. It never adopts a same-named playlist. Preview and apply both check that each selected song is still an unchanged Apple favourite.
 5. **Sync history** lists local batches. **Undo this batch** requires confirmation and removes only that batch’s additions while the playlist still has the recorded version. The playlist remains. Avoid editing it in another client during changes. Spotify cannot guarantee an exclusive write between a check and an update.
 
@@ -88,4 +106,6 @@ ulwimboSync omits bracketed guest credits from title searches, keeps version qua
 
 Run `bun run benchmark .ulwimbosync/<snapshot>.jsonl --review` to measure suggestion changes on review tracks alone. The desktop and regenerated HTML reports rerank saved evidence on read. Among equal scores, the closest duration appears first. Ties between plausible recordings still require review. Search for `multiple recordings`, `artist credits` or `links only` to narrow the list. Original JSONL files stay unchanged. New comparisons allow the same guest credit to be omitted from a release named after the track when the artist credits still agree.
 
-For a local Mac build, run `bun run build`, then `codesign --force --sign - target/release/bundle/macos/ulwimboSync.app` and copy the bundle to Applications. Quit the older app before updating. Keep the checkout in place for access to the shared reports and client ID. The app runs without a development server. This local signature is for your own Mac. Public distribution needs separate signing and notarization work.
+With an Apple Development identity, use `bun run build:local` to sign both the release app and bundled worker with stable identifiers. This signs locally without uploading anything. If there are multiple identities, set `ULWIMBOSYNC_SIGN_IDENTITY` to the intended certificate fingerprint. Keep using the same identity across updates. A move from ad hoc signing may prompt for access again.
+
+For an ad hoc Mac build, run `bun run build`, then `codesign --force --sign - target/release/bundle/macos/ulwimboSync.app` and copy the bundle to Applications. Quit the older app before updating. Keep the checkout in place for access to the shared reports and client ID. The app runs without a development server. This local signature is for your own Mac. Public distribution needs separate signing and notarization work.

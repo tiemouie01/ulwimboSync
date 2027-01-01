@@ -1,6 +1,12 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, ExternalLink, ListMusic, Search } from "lucide-react";
+import {
+  ChevronDown,
+  ExternalLink,
+  ListMusic,
+  Search,
+  RefreshCw,
+} from "lucide-react";
 import "./sync.css";
 
 type Row = {
@@ -14,6 +20,8 @@ type Props = {
   rows: Row[];
   picks: Record<string, string>;
   disabled: boolean;
+  refreshRequested: boolean;
+  onRefreshStarted: () => void;
 };
 type Entry = {
   id: string;
@@ -29,19 +37,33 @@ type Preview = {
   skipped: string[];
   playlistId?: string;
 };
+type Comparison = {
+  accountLabel: string;
+  checked: number;
+  favourites: number;
+  unresolved: number;
+  unsearched: number;
+  missing: { appleId: string; spotifyId: string }[];
+};
 type State = {
+  comparison?: Comparison;
   connected: boolean;
+  saving: "unchecked" | "ready" | "required";
   saved: boolean;
   history: Entry[];
   preview?: Preview;
 };
 const pending = {
+  sync_refresh:
+    "Reading Apple favourites and comparing Spotify matches… Finish sign-in in your browser if prompted.",
   sync_status: "Loading local history…",
   sync_connect:
     "Connecting to Spotify… Finish sign-in in your browser if prompted.",
-  sync_disconnect: "Forgetting playlist access…",
+  sync_check_saving: "Checking saved access without opening a browser…",
+  sync_enable_saving: "Approve saving in your browser, then return to ulwimboSync.",
+  sync_disconnect: "Forgetting access…",
   sync_preview: "Checking the destination for duplicates…",
-  sync_apply: "Adding tracks to Spotify…",
+  sync_apply: "Saving tracks… Keep ulwimboSync open.",
   sync_rollback: "Undoing this batch…",
 };
 
@@ -79,7 +101,20 @@ export const SyncPanel = memo(function SyncPanel({
   rows,
   picks,
   disabled,
+  refreshRequested,
+  onRefreshStarted,
 }: Props) {
+  const [destination, setDestination] = useState<"likes" | "playlist">("likes");
+  const likes = destination === "likes";
+  const target = likes ? "Liked Songs" : "ulwimboSync Favourites";
+  const timestampKey = "ulwimbosync.compared." + file + "." + destination;
+  const [compared, setCompared] = useState(() =>
+    Number(localStorage.getItem(timestampKey)),
+  );
+  useEffect(
+    () => setCompared(Number(localStorage.getItem(timestampKey))),
+    [timestampKey],
+  );
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<State>();
   const [busy, setBusy] = useState<keyof typeof pending>();
@@ -90,56 +125,146 @@ export const SyncPanel = memo(function SyncPanel({
   const [previewFor, setPreviewFor] = useState("");
   const [undo, setUndo] = useState("");
   const options = useMemo(() => optionsFor(rows, picks), [rows, picks]);
-  const selected = options.filter((item) => keys.includes(item.key));
-  const selections = selected.map(({ appleId, spotifyId }) => ({
-    appleId,
-    spotifyId,
-  }));
-  const signature = JSON.stringify([file, selections]);
-  const uniqueCount = new Set(selected.map((o) => o.spotifyId)).size;
+  const optionKeys = useMemo(
+    () => JSON.stringify(options.map((o) => o.key)),
+    [options],
+  );
+  const [comparison, setComparison] = useState<Comparison>();
+  const missing =
+    comparison &&
+    new Set(
+      comparison.missing.map((item) => item.appleId + "/" + item.spotifyId),
+    );
+  const eligible = missing
+    ? options.filter((o) => missing.has(o.key))
+    : options;
+  const checkedKeys = new Set(keys);
+  const selected = eligible.filter((item) => checkedKeys.has(item.key));
+  const selections = (likes ? selected : selected.slice(0, limit)).map(
+    ({ appleId, spotifyId }) => ({
+      appleId,
+      spotifyId,
+    }),
+  );
+  const signature = JSON.stringify([destination, file, selections]);
+  const uniqueCount = new Set(selections.map((o) => o.spotifyId)).size;
   useEffect(() => {
+    setComparison(undefined);
     setPreviewFor("");
     setUndo("");
     setKeys((current) =>
       current.filter((key) => options.some((o) => o.key === key)),
     );
-  }, [file, options]);
+  }, [file, optionKeys]);
   const preview = previewFor === signature ? state?.preview : undefined;
   const locked = disabled || !!busy;
-  const filtered = options.filter((o) =>
+  function refresh() {
+    setOpen(true);
+    setKeys([]);
+    setQuery("");
+    setComparison(undefined);
+    void run("sync_refresh", { picks });
+  }
+  useEffect(() => {
+    if (refreshRequested && !locked && file && rows.length) {
+      onRefreshStarted();
+      refresh();
+    }
+  }, [refreshRequested, locked, file, rows]);
+  const filtered = eligible.filter((o) =>
     o.label.toLowerCase().includes(query.toLowerCase().trim()),
   );
 
-  async function run(action: keyof typeof pending, payload = {}) {
+  const allVisible =
+    filtered.length > 0 && filtered.every((o) => checkedKeys.has(o.key));
+  function toggleVisible() {
+    const next = new Set(keys);
+    for (const item of filtered) {
+      if (allVisible) next.delete(item.key);
+      else next.add(item.key);
+    }
+    changeSelection([...next]);
+  }
+
+  function finishBatch(batch: Preview) {
+    const processed = new Set([...batch.add, ...batch.skipped]);
+    setKeys(
+      selected
+        .filter((item) => !processed.has(item.spotifyId))
+        .map((item) => item.key),
+    );
+    setComparison(
+      (previous) =>
+        previous && {
+          ...previous,
+          missing: previous.missing.filter(
+            (pair) => !processed.has(pair.spotifyId),
+          ),
+        },
+    );
+    setPreviewFor("");
+  }
+
+  async function run(
+    action: keyof typeof pending,
+    payload = {},
+    dest = destination,
+  ) {
     if (busy) return;
+    const permission =
+      action === "sync_check_saving" || action === "sync_enable_saving";
     setBusy(action);
     setError("");
     setNotice("");
-    setPreviewFor("");
+    if (!permission) setPreviewFor("");
     setUndo("");
     try {
       const next = await invoke<State>("spotify", {
         action,
         file,
-        snapshot: JSON.stringify(payload),
+        snapshot: JSON.stringify({ ...payload, destination: dest }),
       });
-      setState(next);
-      if (action === "sync_preview") setPreviewFor(signature);
-      if (action === "sync_apply") {
-        setKeys([]);
-        setNotice(
-          "Batch added to ulwimboSync Favourites. See sync history to undo it.",
-        );
+      if (permission) {
+        setState({ ...next, preview });
+        setNotice("Saving enabled. No songs were added.");
+        return;
       }
+      setState(next);
+      if (action === "sync_refresh" && next.comparison) {
+        setComparison(next.comparison);
+        const stamp = Date.now();
+        setCompared(stamp);
+        try {
+          localStorage.setItem(timestampKey, String(stamp));
+        } catch {
+          /* Session only. */
+        }
+      } else if (action === "sync_apply" && preview) {
+        finishBatch(preview);
+        setNotice("Added " + preview.add.length + " to " + target + ".");
+      } else if (action === "sync_preview") {
+        setPreviewFor(signature);
+      } else if (action !== "sync_status") setComparison(undefined);
       if (action === "sync_rollback")
         setNotice("Batch removed from ulwimboSync Favourites.");
     } catch (e) {
+      if (permission) {
+        const local = await invoke<State>("spotify", {
+          action: "sync_status",
+          snapshot: JSON.stringify({ destination: dest }),
+        }).catch(() => undefined);
+        if (local) setState({ ...local, preview });
+        setError(String(e));
+        return;
+      }
+      setComparison(undefined);
       setError(String(e));
       // A failed write may have reached Spotify. Re-read the journal before retrying.
       setState(undefined);
       if (action !== "sync_status") {
         const local = await invoke<State>("spotify", {
           action: "sync_status",
+          snapshot: JSON.stringify({ destination: dest }),
         }).catch(() => undefined);
         setState(local);
       }
@@ -184,30 +309,92 @@ export const SyncPanel = memo(function SyncPanel({
     );
   }
 
+  const savingControl =
+    state?.saving === "ready" ? (
+      <b>Saving enabled</b>
+    ) : state?.saving === "required" ? (
+      <button
+        className="connect"
+        disabled={locked}
+        onClick={() => run("sync_enable_saving")}
+      >
+        Enable saving in browser
+      </button>
+    ) : (
+      <button disabled={locked} onClick={() => run("sync_check_saving")}>
+        Check saved access
+      </button>
+    );
+
   return (
     <section className="syncPanel">
-      <button
-        className="syncToggle"
-        aria-expanded={open}
-        disabled={!!busy}
-        onClick={() => {
-          if (!open) void run("sync_status");
-          setOpen(!open);
-        }}
-      >
-        <ListMusic />
-        <div>
-          <b>Sync to ulwimboSync Favourites</b>
-          <small>Apple Music → private Spotify playlist</small>
-        </div>
-        <ChevronDown />
-      </button>
+      <div className="syncHeading">
+        <button
+          className="syncToggle"
+          aria-expanded={open}
+          disabled={!!busy}
+          onClick={() => {
+            if (!open) void run("sync_status");
+            setOpen(!open);
+          }}
+        >
+          <ListMusic />
+          <div>
+            <b>Sync to {target}</b>
+            <small>
+              {compared
+                ? "Last compared · " +
+                  new Date(compared).toLocaleString(undefined, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })
+                : "Apple Music → Spotify · No comparison recorded"}
+            </small>
+          </div>
+          <ChevronDown />
+        </button>
+        <button
+          className="connect compare"
+          disabled={locked || !file || !rows.length}
+          title="Compare Apple favourites with Spotify using saved matches. No songs will be added."
+          onClick={refresh}
+        >
+          <RefreshCw />{" "}
+          {busy === "sync_refresh" ? "Comparing…" : "Refresh & compare"}
+        </button>
+      </div>
       {open && (
         <div className="syncBody">
+          <label>
+            Spotify destination
+            <select
+              value={destination}
+              disabled={!!busy}
+              onChange={(event) => {
+                const next =
+                  event.target.value === "playlist" ? "playlist" : "likes";
+                setComparison(undefined);
+                setDestination(next);
+                setState(undefined);
+                changeSelection([]);
+                void run("sync_status", {}, next);
+              }}
+            >
+              <option value="likes">Liked Songs</option>
+              <option value="playlist">
+                ulwimboSync Favourites · private playlist
+              </option>
+            </select>
+          </label>
           <small>
-            Choose up to {limit} tracks from this report. Local picks take
-            priority. To change a match, expand a song below and choose Pick
-            locally. Apple Music and Spotify Liked Songs stay unchanged.
+            {likes
+              ? "Select all to preview and confirm the entire selection once."
+              : "Confirm up to 25 playlist tracks at a time."}{" "}
+            Local picks take priority. To change a match, expand a song below
+            and choose Pick locally.{" "}
+            {likes
+              ? "Dry runs use read-only access. Saving requires a separate confirmation."
+              : "Apple Music and Spotify Liked Songs stay unchanged."}
           </small>
           <div className="syncLine">
             {state && !state.connected && (
@@ -216,15 +403,24 @@ export const SyncPanel = memo(function SyncPanel({
                 disabled={locked}
                 onClick={() => run("sync_connect")}
               >
-                {state.saved
-                  ? "Restore playlist access"
-                  : "Enable playlist access"}
+                {likes
+                  ? state.saved
+                    ? "Restore Liked Songs access"
+                    : "Read Liked Songs"
+                  : state.saved
+                    ? "Restore playlist access"
+                    : "Enable playlist access"}
               </button>
             )}
-            {state?.connected && <b>Playlist access enabled</b>}
+            {state?.connected && (
+              <b>
+                {likes ? "Liked Songs connected" : "Playlist access enabled"}
+              </b>
+            )}
+            {likes && state?.connected && savingControl}
             {(state?.connected || state?.saved) && (
               <button disabled={!!busy} onClick={() => run("sync_disconnect")}>
-                Forget playlist access
+                Forget {likes ? "Liked Songs" : "playlist"} access
               </button>
             )}
             {!state && !busy && (
@@ -233,25 +429,81 @@ export const SyncPanel = memo(function SyncPanel({
               </button>
             )}
           </div>
+          {busy === "sync_refresh" && (
+            <small role="status">{pending.sync_refresh}</small>
+          )}
+          {comparison && (
+            <div className="syncPreview">
+              <b>
+                {comparison.missing.length} missing ·{" "}
+                {comparison.checked - comparison.missing.length} already saved
+              </b>
+              <small>
+                {comparison.accountLabel} · {comparison.checked} unique Spotify
+                tracks checked from {comparison.favourites} Apple favourites.
+              </small>
+              <small>
+                {comparison.unresolved} unresolved · {comparison.unsearched}{" "}
+                outside this report. Use catalogue searches to match more
+                favourites.
+              </small>
+              <div className="syncLine">
+                <button
+                  disabled={locked}
+                  onClick={() => {
+                    changeSelection([]);
+                    setComparison(undefined);
+                    setQuery("");
+                  }}
+                >
+                  Show all matches
+                </button>
+              </div>
+            </div>
+          )}
           <label>
             <Search />
             <input
               type="search"
               aria-label="Find tracks to sync"
-              placeholder="Find picks or likely matches"
+              placeholder={
+                comparison
+                  ? "Search missing tracks"
+                  : "Find picks or likely matches"
+              }
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
+          <div className="syncLine">
+            <button
+              disabled={!!busy || !filtered.length}
+              onClick={toggleVisible}
+            >
+              {allVisible ? "Deselect all" : "Select all"}
+              {query.trim() ? " results" : comparison ? " missing" : ""} (
+              {filtered.length})
+            </button>
+            {filtered.length > limit && (
+              <button
+                disabled={!!busy}
+                onClick={() =>
+                  changeSelection(filtered.slice(0, limit).map((o) => o.key))
+                }
+              >
+                Select first {limit}
+              </button>
+            )}
+          </div>
           <div className="syncChoices">
             {filtered.map(({ key, picked, label }) => {
-              const checked = keys.includes(key);
+              const checked = checkedKeys.has(key);
               return (
                 <label key={key}>
                   <input
                     type="checkbox"
                     checked={checked}
-                    disabled={!!busy || (!checked && selected.length >= limit)}
+                    disabled={!!busy}
                     onChange={() =>
                       changeSelection([
                         ...selected
@@ -267,13 +519,15 @@ export const SyncPanel = memo(function SyncPanel({
               );
             })}
             {!filtered.length && (
-              <small>No eligible tracks match this search.</small>
+              <small>
+                {comparison && !comparison.missing.length
+                  ? "All compared tracks are saved."
+                  : "No eligible tracks match this search."}
+              </small>
             )}
           </div>
           <div className="syncLine">
-            <b>
-              {selected.length} of {limit} selected
-            </b>
+            <b>{selected.length} selected</b>
             {!!selected.length && (
               <button disabled={!!busy} onClick={() => changeSelection([])}>
                 Clear
@@ -284,26 +538,55 @@ export const SyncPanel = memo(function SyncPanel({
               disabled={locked || !state?.connected || !selected.length}
               onClick={() => run("sync_preview", { selections })}
             >
-              Preview changes
+              {selected.length > limit
+                ? likes
+                  ? "Preview all " + selected.length
+                  : "Preview next " + limit
+                : likes
+                  ? "Dry run"
+                  : "Preview changes"}
             </button>
           </div>
           {preview && (
             <div className="syncPreview">
-              <b>ulwimboSync Favourites · {preview.add.length} additions</b>
+              <b>
+                {target} · {preview.add.length} additions
+              </b>
               <small>
                 Spotify account · {preview.accountLabel} · Preview valid for 5
                 minutes
               </small>
-              {preview.playlistId ? (
+              {likes ? (
+                <small>
+                  {state?.saving === "required"
+                    ? "Approve saving in Spotify first. ulwimboSync stores access in Keychain. You’ll confirm the songs separately."
+                    : "No changes made. Adding songs uses saved access and won’t open your browser."}
+                </small>
+              ) : preview.playlistId ? (
                 <small>Private Spotify playlist · {preview.playlistId}</small>
               ) : (
                 <small>
                   A new private playlist is created only when you add tracks.
                 </small>
               )}
-              {uniqueCount < selected.length && (
+              {likes &&
+                state?.saving !== "required" &&
+                preview.add.length > limit && (
+                  <small>
+                    One confirmation saves all {preview.add.length} songs in{" "}
+                    {Math.ceil(preview.add.length / limit)} batches. Keep ulwimboSync
+                    open until it finishes.
+                  </small>
+                )}
+              {!likes && selected.length > limit && (
                 <small>
-                  {selected.length} selections map to {uniqueCount} unique
+                  This preview covers the first {limit} selected tracks. The
+                  rest stay selected for later batches.
+                </small>
+              )}
+              {uniqueCount < selections.length && (
+                <small>
+                  {selections.length} selections map to {uniqueCount} unique
                   Spotify tracks.
                 </small>
               )}
@@ -311,12 +594,14 @@ export const SyncPanel = memo(function SyncPanel({
               {!!preview.skipped.length && (
                 <details>
                   <summary>
-                    Already in the playlist · {preview.skipped.length}
+                    Already in {target} · {preview.skipped.length}
                   </summary>
                   {trackList(preview.skipped)}
                 </details>
               )}
-              {preview.add.length ? (
+              {preview.add.length && likes && state?.saving === "required" ? (
+                savingControl
+              ) : preview.add.length ? (
                 <button
                   className="connect"
                   disabled={locked || !state?.connected}
@@ -324,15 +609,24 @@ export const SyncPanel = memo(function SyncPanel({
                     run("sync_apply", { previewId: preview.previewId })
                   }
                 >
-                  Add {preview.add.length} to Spotify
+                  Add {likes && preview.add.length > limit ? "all " : ""}
+                  {preview.add.length} to {likes ? "Liked Songs" : "Spotify"}
                 </button>
               ) : (
-                <small>Nothing to add.</small>
+                <div className="syncLine">
+                  <small>These tracks are already saved.</small>
+                  <button
+                    disabled={!!busy}
+                    onClick={() => finishBatch(preview)}
+                  >
+                    Clear this batch
+                  </button>
+                </div>
               )}
             </div>
           )}
           {error && <p role="alert">{error}</p>}
-          {(busy || notice) && (
+          {busy !== "sync_refresh" && (busy || notice) && (
             <div role="status">{busy ? pending[busy] : notice}</div>
           )}
           {state && (
@@ -346,11 +640,14 @@ export const SyncPanel = memo(function SyncPanel({
                     tracks · {entry.status}
                   </summary>
                   <small>
-                    ulwimboSync Favourites ·{" "}
-                    {entry.playlistId || "Playlist unconfirmed"}
+                    {likes
+                      ? "Liked Songs"
+                      : "ulwimboSync Favourites · " +
+                        (entry.playlistId || "Playlist unconfirmed")}
                   </small>
                   {trackList(entry.ids)}
-                  {entry.status === "applied" &&
+                  {!likes &&
+                    entry.status === "applied" &&
                     (undo === entry.id ? (
                       <div className="syncLine">
                         Remove these {entry.ids.length} tracks from ulwimboSync
@@ -378,7 +675,7 @@ export const SyncPanel = memo(function SyncPanel({
                     ))}
                   {["pending", "uncertain"].includes(entry.status) && (
                     <small>
-                      Check the playlist in Spotify before trying another batch.
+                      Check {target} in Spotify before trying another batch.
                     </small>
                   )}
                 </details>

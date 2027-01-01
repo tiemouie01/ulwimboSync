@@ -1,3 +1,6 @@
+import { likesApi } from "./likes";
+import { connectLikes } from "./spotify";
+import { likesKeychain, likesWriteKeychain } from "./keychain";
 import { syncSession } from "./sync";
 import { batch, batchSize } from "./batch";
 import { createInterface } from "node:readline";
@@ -199,7 +202,16 @@ if (import.meta.main) {
   const clientId = process.env.SPOTIFY_CLIENT_ID ?? "";
   const handle = createWorker(clientId, connect, keychain(clientId));
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  const sync = syncSession(clientId, read, cooldown);
+  const playlist = syncSession(clientId, read, cooldown);
+  const likes = syncSession(
+    clientId,
+    read,
+    cooldown,
+    likesKeychain(clientId),
+    connectLikes,
+    (get) =>
+      likesApi(get, clientId, fetch, undefined, likesWriteKeychain(clientId)),
+  );
   // The native bridge serialises requests. Keep replies in input order.
   for await (const line of lines) {
     try {
@@ -209,7 +221,11 @@ if (import.meta.main) {
         const state = handle({ action: "status" });
         if (!("phase" in state) || state.phase !== "idle")
           throw Error("Wait for the catalogue operation to finish.");
-        data = await sync(request);
+        const destination =
+          JSON.parse(request.snapshot ?? "{}").destination ?? "likes";
+        if (destination !== "likes" && destination !== "playlist")
+          throw Error("Unknown sync destination.");
+        data = await (destination === "playlist" ? playlist : likes)(request);
       } else {
         data = handle(request);
       }

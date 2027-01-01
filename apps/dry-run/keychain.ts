@@ -12,6 +12,14 @@ export function playlistKeychain(clientId: string): TokenStore {
   return tokenStore("app.ulwimbosync.desktop.spotify.playlist", clientId);
 }
 
+export function likesKeychain(clientId: string): TokenStore {
+  return tokenStore("app.ulwimbosync.desktop.spotify.likes", clientId);
+}
+
+export function likesWriteKeychain(clientId: string): TokenStore {
+  return tokenStore("app.ulwimbosync.desktop.spotify.likes.write", clientId);
+}
+
 function tokenStore(service: string, clientId: string): TokenStore {
   const key = { service, name: clientId };
   return {

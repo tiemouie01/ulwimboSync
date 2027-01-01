@@ -17,6 +17,14 @@ export type Api = {
   add(id: string, ids: string[]): Promise<string>;
   remove(id: string, ids: string[], snapshot: string): Promise<string>;
 };
+export type LikesApi = {
+  hasSaving?(): Promise<boolean>;
+  checkSaving?(interactive: boolean): Promise<void>;
+  forgetWriter?(): Promise<void>;
+  owner(): Promise<string>;
+  membership(ids: string[]): Promise<string[]>;
+  prepareSave(selected: string[], ids: string[]): Promise<() => Promise<void>>;
+};
 export type Entry = {
   id: string;
   playlistId: string;
@@ -34,6 +42,7 @@ type Plan = {
   latest?: string;
   playlist?: Playlist;
   add: string[];
+  selected: string[];
 };
 
 function alive(pid: number) {
@@ -45,9 +54,15 @@ function alive(pid: number) {
   }
 }
 
-export function ledger(dir: string, api: Api) {
+export function ledger(
+  dir: string,
+  api: Api | LikesApi,
+  pause = async () => {
+    await Bun.sleep(2000);
+  },
+) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const file = join(dir, "sync.sqlite");
+  const file = join(dir, "membership" in api ? "likes.sqlite" : "sync.sqlite");
   closeSync(openSync(file, "a", 0o600));
   const db = new Database(file);
   db.run("PRAGMA synchronous = FULL");
@@ -84,6 +99,7 @@ export function ledger(dir: string, api: Api) {
     return log;
   }
   async function read(id: string) {
+    if (!("read" in api)) throw Error("Invalid playlist destination.");
     const remote = await api.read(id);
     if (remote.id !== id || !remote.snapshot)
       throw Error("Could not verify the destination playlist.");
@@ -118,13 +134,44 @@ export function ledger(dir: string, api: Api) {
           status === "pending" && pid && !alive(pid) ? "uncertain" : status,
       }));
     },
+    // A full comparison cannot be applied. Only preview() stages a write.
+    compare(ids: string[], beforePage: () => Promise<void>) {
+      return exclusive(async () => {
+        plan = undefined;
+        const unique = [...new Set(ids)];
+        if (
+          !unique.length ||
+          unique.some((id) => !/^[A-Za-z0-9]{22}$/.test(id))
+        )
+          throw Error("No valid Spotify tracks to compare.");
+        const owner = await api.owner();
+        if (!owner) throw Error("Could not verify Spotify account.");
+        const present = new Set<string>();
+        if ("membership" in api) {
+          for (let i = 0; i < unique.length; i += 40) {
+            if (i) await beforePage();
+            for (const id of await api.membership(unique.slice(i, i + 40)))
+              present.add(id);
+          }
+        } else {
+          const latest = db.transaction(() => current(owner)[0]).immediate();
+          if (latest)
+            for (const id of (await read(latest.playlistId)).ids)
+              present.add(id);
+        }
+        return {
+          missing: unique.filter((id) => !present.has(id)),
+          checked: unique.length,
+        };
+      });
+    },
     preview(ids: string[]) {
       return exclusive(async () => {
         plan = undefined;
         const unique = [...new Set(ids)];
         if (
           !unique.length ||
-          unique.length > 25 ||
+          (!("membership" in api) && unique.length > 25) ||
           unique.some(
             (id) => typeof id !== "string" || !/^[A-Za-z0-9]{22}$/.test(id),
           )
@@ -133,11 +180,27 @@ export function ledger(dir: string, api: Api) {
         const owner = await api.owner();
         if (!owner) throw Error("Could not verify Spotify account.");
         const latest = db.transaction(() => current(owner)[0]).immediate();
-        const playlist = latest && (await read(latest.playlistId));
+        const playlist =
+          "membership" in api
+            ? undefined
+            : latest && (await read(latest.playlistId));
         const present = new Set(playlist?.ids);
+        if ("membership" in api) {
+          for (let i = 0; i < unique.length; i += 40) {
+            if (i) await pause();
+            for (const id of await api.membership(unique.slice(i, i + 40)))
+              present.add(id);
+          }
+        }
         const add = unique.filter((id) => !present.has(id));
         const skipped = unique.filter((id) => present.has(id));
-        plan = { owner, playlist, add, latest: JSON.stringify(latest) };
+        plan = {
+          owner,
+          playlist,
+          add,
+          selected: unique,
+          latest: JSON.stringify(latest),
+        };
         return { add: [...add], skipped, playlistId: playlist?.id };
       });
     },
@@ -149,6 +212,59 @@ export function ledger(dir: string, api: Api) {
         const { owner, playlist, add, latest } = preview;
         if (owner !== (await api.owner()))
           throw Error("Spotify account changed. Preview again.");
+        if (!add.length) return;
+        if ("membership" in api) {
+          // Only the missing IDs shown in the approved preview may be saved.
+          // Journal each request separately so a later failure never loses progress.
+          let expected = latest;
+          let completed = 0;
+          try {
+            for (let i = 0; i < add.length; i += 25) {
+              if (i) await pause();
+              const ids = add.slice(i, i + 25);
+              const commit = await api.prepareSave(
+                preview.selected.length <= 25 ? preview.selected : ids,
+                ids,
+              );
+              const entry: JournalEntry = {
+                id: randomUUID(),
+                owner,
+                playlistId: "likes",
+                at: Date.now(),
+                ids,
+                status: "pending",
+                pid: process.pid,
+              };
+              db.transaction(() => {
+                if (JSON.stringify(current(owner)[0]) !== expected)
+                  throw Error("Sync history changed. Preview again.");
+                save(entry);
+              }).immediate();
+              try {
+                await commit();
+                entry.status = "applied";
+                save(entry);
+              } catch (error) {
+                if (rejected(error))
+                  db.run("DELETE FROM history WHERE id=?", [entry.id]);
+                else save({ ...entry, status: "uncertain" });
+                throw error;
+              }
+              completed += ids.length;
+              expected = JSON.stringify(entry);
+            }
+          } catch (error) {
+            if (error instanceof Error && add.length > 25)
+              error.message =
+                completed +
+                " of " +
+                add.length +
+                " additions confirmed. Refresh & compare before retrying. " +
+                error.message;
+            throw error;
+          }
+          return;
+        }
         if (playlist) {
           const remote = await read(playlist.id);
           if (
@@ -157,7 +273,6 @@ export function ledger(dir: string, api: Api) {
           )
             throw Error("Playlist changed. Preview again.");
         }
-        if (!add.length) return;
         const entry: JournalEntry = {
           id: randomUUID(),
           owner,
@@ -198,6 +313,7 @@ export function ledger(dir: string, api: Api) {
     rollback(entryId: string) {
       return exclusive(async () => {
         plan = undefined;
+        if ("membership" in api) throw Error("Automatic unliking is disabled.");
         const entry = entries().find((row) => row.id === entryId);
         if (!entry || entry.status !== "applied" || !entry.snapshot)
           throw Error("This sync cannot be rolled back.");
