@@ -31,14 +31,14 @@ impl Worker {
     fn start(app: &tauri::AppHandle) -> Result<Self, String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let dir = if root.join("apps/dry-run").is_dir() {
-            root.join(".musync")
+            root.join(".ulwimbosync")
         } else {
             app.path().app_data_dir().map_err(|e| e.to_string())?
         };
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let binary = std::env::current_exe()
             .map_err(|e| e.to_string())?
-            .with_file_name("musync-worker");
+            .with_file_name("ulwimbosync-worker");
         let mut child = Command::new(binary)
             .current_dir(dir)
             .env("SPOTIFY_CLIENT_ID", client_id(&root))

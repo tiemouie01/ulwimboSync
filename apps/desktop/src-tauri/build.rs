@@ -2,7 +2,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../dry-run");
     println!("cargo:rerun-if-changed=build.rs");
     let out = format!(
-        "binaries/musync-worker-{}",
+        "binaries/ulwimbosync-worker-{}",
         std::env::var("TARGET").unwrap()
     );
     std::fs::create_dir_all("binaries").unwrap();

@@ -51,7 +51,7 @@ async function signIn(clientId: string, mode: Mode) {
       if (req.method !== "GET" || code === null)
         return new Response("Invalid callback", { status: 400 });
       resolve(code);
-      return new Response("Return to Musync. You can close this tab.", {
+      return new Response("Return to ulwimboSync. You can close this tab.", {
         headers: {
           "Cache-Control": "no-store",
           "Referrer-Policy": "no-referrer",

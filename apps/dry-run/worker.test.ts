@@ -8,7 +8,7 @@ import { snapshotName } from "./snapshot";
 
 test("desktop signs in, resumes a CLI report, rechecks separately and respects cooldown", async () => {
   const cwd = process.cwd();
-  const dir = mkdtempSync(join(tmpdir(), "musync-worker-"));
+  const dir = mkdtempSync(join(tmpdir(), "ulwimbosync-worker-"));
   try {
     process.chdir(dir);
     const id = "test-client";

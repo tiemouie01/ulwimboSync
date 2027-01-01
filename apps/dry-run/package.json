@@ -1,5 +1,5 @@
 {
-  "name": "@musync/dry-run",
+  "name": "@ulwimbosync/dry-run",
   "private": true,
   "type": "module",
   "devDependencies": {

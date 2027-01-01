@@ -2,6 +2,6 @@
 <plist version="1.0">
 <dict>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Musync reads playlists and favourite songs from Music to display your library.</string>
+  <string>ulwimboSync reads playlists and favourite songs from Music to display your library.</string>
 </dict>
 </plist>

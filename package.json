@@ -1,5 +1,5 @@
 {
-  "name": "musync",
+  "name": "ulwimbosync",
   "private": true,
   "workspaces": [
     "apps/*",

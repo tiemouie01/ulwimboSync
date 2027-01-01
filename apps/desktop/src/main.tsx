@@ -49,7 +49,7 @@ function Library() {
     try {
       if (!isTauri())
         throw Error(
-          "Open Musync with bun run dev from the repository root to access Music.",
+          "Open ulwimboSync with bun run dev from the repository root to access Music.",
         );
       const result = await invoke<Snapshot>("read_library", { selected: id });
       setData(result);
@@ -80,7 +80,7 @@ function Library() {
     <>
       <aside>
         <strong>
-          <AudioLines size={26} /> Musync
+          <AudioLines size={26} /> ulwimboSync
         </strong>
         <nav>
           <button

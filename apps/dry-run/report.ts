@@ -42,7 +42,7 @@ export function render(rows: Result[]) {
   return `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>Musync · Favourite Songs</title>
+<title>ulwimboSync · Favourite Songs</title>
 <style>
 body{max-width:1000px;margin:auto;padding:4vw;color:#163b34;background:#fcfdf9;font:15px/1.5 system-ui}
 h1{letter-spacing:-1px;margin:.3em 0}button,input{font:inherit;padding:9px 14px;border:1px solid #bad1c6;border-radius:12px;margin:3px;background:white;color:inherit}
@@ -51,7 +51,7 @@ table{width:100%;border-collapse:collapse;margin-top:1em}th,td{text-align:left;p
 th{position:sticky;top:0;background:#eef4ed}td:last-child{white-space:nowrap}a{color:#116149;padding:4px}
 [data-status=review] td:nth-child(3){color:#914e06}
 </style>
-<body><strong>Musync · Read-only catalogue check</strong>
+<body><strong>ulwimboSync · Read-only catalogue check</strong>
 <h1>Apple Music favourites</h1>
 <p>Results for completed searches only. Likely matches agree on title, artist, album and duration within 2.5 seconds. Review alternate versions before relying on a match. No result means the search found no usable candidates.</p>
 <p>Numbered links open Spotify candidates in ranked order. When comparison details are available, closer durations come first among equal scores. Multiple recordings still require review. This report does not check your Liked Songs.</p>
@@ -79,7 +79,7 @@ input.oninput=update;
 if (import.meta.main) {
   const file = process.argv[2];
   if (!file?.endsWith(".jsonl"))
-    throw Error("Provide a Musync .jsonl report path.");
+    throw Error("Provide a ulwimboSync .jsonl report path.");
   const rows: Result[] = readFileSync(file, "utf8")
     .trim()
     .split("\n")

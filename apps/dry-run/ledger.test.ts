@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function fake() {
-  const dir = mkdtempSync(join(tmpdir(), "musync-ledger-"));
+  const dir = mkdtempSync(join(tmpdir(), "ulwimbosync-ledger-"));
   folders.push(dir);
   const state = { owner: "me", ids: [] as string[], version: 0, creates: 0 };
   const writes: string[] = [];

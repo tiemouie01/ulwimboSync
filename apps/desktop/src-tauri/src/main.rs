@@ -14,5 +14,5 @@ fn main() {
             spotify::open_candidate
         ])
         .run(tauri::generate_context!())
-        .expect("Failed to launch Musync");
+        .expect("Failed to launch ulwimboSync");
 }

@@ -9,7 +9,7 @@ const second = "b".repeat(22);
 const item = (id: string) => ({ is_local: false, item: { id, type: "track" } });
 const details = {
   id,
-  name: "Musync Favourites",
+  name: "ulwimboSync Favourites",
   public: false,
   collaborative: false,
   owner: { id: me.id },
@@ -59,7 +59,7 @@ test("uses immutable account identity and private playlist item endpoints", asyn
   expect(calls[1]).toEqual({
     path: "/v1/me/playlists",
     method: "POST",
-    body: { name: "Musync Favourites", public: false, collaborative: false },
+    body: { name: "ulwimboSync Favourites", public: false, collaborative: false },
   });
   expect(await api.read(id)).toEqual({ id, snapshot: "v1", ids: [first] });
   expect(await api.add(id, [second])).toBe("v2");

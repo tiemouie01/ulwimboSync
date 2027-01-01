@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Musync",
+  "productName": "ulwimboSync",
   "version": "0.1.0",
-  "identifier": "app.musync.desktop",
+  "identifier": "app.ulwimbosync.desktop",
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
@@ -10,8 +10,8 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{"title":"Musync","width":1100,"height":740,"minWidth":700,"minHeight":480}],
+    "windows": [{"title":"ulwimboSync","width":1100,"height":740,"minWidth":700,"minHeight":480}],
     "security": {"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"}
   },
-  "bundle":{"externalBin":["binaries/musync-worker"],"active":true,"targets":["app"],"icon":["icons/icon.icns","icons/icon.png"]}
+  "bundle":{"externalBin":["binaries/ulwimbosync-worker"],"active":true,"targets":["app"],"icon":["icons/icon.icns","icons/icon.png"]}
 }

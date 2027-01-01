@@ -110,7 +110,7 @@ function fixture(dir: string) {
 }
 
 test("a reviewed override reaches only the confirmed playlist batch and rolls back", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "musync-session-"));
+  const dir = mkdtempSync(join(tmpdir(), "ulwimbosync-session-"));
   try {
     const { run, preview, writes } = fixture(dir);
     expect(await run("status")).toMatchObject({
@@ -138,7 +138,7 @@ test("a reviewed override reaches only the confirmed playlist batch and rolls ba
 });
 
 test("reject arbitrary targets, stale favourites, changed reports and cooldown bypass", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "musync-session-"));
+  const dir = mkdtempSync(join(tmpdir(), "ulwimbosync-session-"));
   try {
     const { run, preview, writes, throttle } = fixture(dir);
     await run("connect");

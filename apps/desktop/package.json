@@ -1,5 +1,5 @@
 {
-  "name":"@musync/desktop",
+  "name":"@ulwimbosync/desktop",
   "private":true,
   "type":"module",
   "scripts":{"dev":"vite","build":"tsc --noEmit && vite build","tauri":"tauri"},

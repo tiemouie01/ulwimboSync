@@ -54,7 +54,7 @@ async function run() {
     });
   }
   const clientId = process.env.SPOTIFY_CLIENT_ID?.trim() ?? "";
-  const file = ".musync/" + snapshotName(clientId, tracks, !!recheck);
+  const file = ".ulwimbosync/" + snapshotName(clientId, tracks, !!recheck);
   const done = new Set<string>();
   const counts: Record<string, number> = { likely: 0, review: 0, unmatched: 0 };
   function record(row: { results: { track: Track; status: string }[] }) {
@@ -98,9 +98,9 @@ async function run() {
   if (args.includes("--offline") || !queries.size) return console.log(counts);
 
   let searched = 0;
-  const cooldown = ".musync/spotify-retry-after";
+  const cooldown = ".ulwimbosync/spotify-retry-after";
   checkCooldown(cooldown);
-  mkdirSync(".musync", { recursive: true, mode: 0o700 });
+  mkdirSync(".ulwimbosync", { recursive: true, mode: 0o700 });
   if (!args.includes("--resume") && existsSync(file))
     throw Error("Report exists. Use --resume or move " + file);
   if (seed.length)

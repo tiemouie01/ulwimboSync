@@ -87,7 +87,7 @@ export function Matches({ visible }: { visible: boolean }) {
   const [limit, setLimit] = useState(75);
   const [expanded, expand] = useState("");
   const [picks, setPicks] = useState<Record<string, string>>(() =>
-    JSON.parse(localStorage.getItem("musync.picks") || "{}"),
+    JSON.parse(localStorage.getItem("ulwimbosync.picks") || "{}"),
   );
   const [now, setNow] = useState(Date.now());
   const selected = state?.files.find((f) => f.name === file);
@@ -180,7 +180,7 @@ export function Matches({ visible }: { visible: boolean }) {
   function pick(key: string, id: string) {
     const next = { ...picks, [key]: picks[key] === id ? "" : id };
     try {
-      localStorage.setItem("musync.picks", JSON.stringify(next));
+      localStorage.setItem("ulwimbosync.picks", JSON.stringify(next));
       setPicks(next);
     } catch {
       setError("Could not save your selection locally.");
@@ -232,7 +232,7 @@ export function Matches({ visible }: { visible: boolean }) {
       )}
       {state && !state.configured && (
         <p>
-          Set SPOTIFY_CLIENT_ID in the project .env and reopen Musync to sign
+          Set SPOTIFY_CLIENT_ID in the project .env and reopen ulwimboSync to sign
           in.
         </p>
       )}

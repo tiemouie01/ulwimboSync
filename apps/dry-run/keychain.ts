@@ -5,11 +5,11 @@ export interface TokenStore {
 }
 
 export function keychain(clientId: string): TokenStore {
-  return tokenStore("app.musync.desktop.spotify", clientId);
+  return tokenStore("app.ulwimbosync.desktop.spotify", clientId);
 }
 
 export function playlistKeychain(clientId: string): TokenStore {
-  return tokenStore("app.musync.desktop.spotify.playlist", clientId);
+  return tokenStore("app.ulwimbosync.desktop.spotify.playlist", clientId);
 }
 
 function tokenStore(service: string, clientId: string): TokenStore {

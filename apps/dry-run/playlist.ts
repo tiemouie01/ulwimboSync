@@ -23,7 +23,7 @@ type Details = {
   items: Page;
 };
 
-const name = "Musync Favourites";
+const name = "ulwimboSync Favourites";
 const metadata = "id,name,public,collaborative,owner.id,snapshot_id";
 const fields = "offset,total,next,items(is_local,item(id,type,is_local))";
 
@@ -113,7 +113,7 @@ export function playlistApi(
       data.name !== name
     )
       throw Error(
-        "Expected your private, non-collaborative Musync Favourites playlist.",
+        "Expected your private, non-collaborative ulwimboSync Favourites playlist.",
       );
     return snapshot(data.snapshot_id);
   }

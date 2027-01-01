@@ -128,11 +128,11 @@ export const SyncPanel = memo(function SyncPanel({
       if (action === "sync_apply") {
         setKeys([]);
         setNotice(
-          "Batch added to Musync Favourites. See sync history to undo it.",
+          "Batch added to ulwimboSync Favourites. See sync history to undo it.",
         );
       }
       if (action === "sync_rollback")
-        setNotice("Batch removed from Musync Favourites.");
+        setNotice("Batch removed from ulwimboSync Favourites.");
     } catch (e) {
       setError(String(e));
       // A failed write may have reached Spotify. Re-read the journal before retrying.
@@ -197,7 +197,7 @@ export const SyncPanel = memo(function SyncPanel({
       >
         <ListMusic />
         <div>
-          <b>Sync to Musync Favourites</b>
+          <b>Sync to ulwimboSync Favourites</b>
           <small>Apple Music → private Spotify playlist</small>
         </div>
         <ChevronDown />
@@ -289,7 +289,7 @@ export const SyncPanel = memo(function SyncPanel({
           </div>
           {preview && (
             <div className="syncPreview">
-              <b>Musync Favourites · {preview.add.length} additions</b>
+              <b>ulwimboSync Favourites · {preview.add.length} additions</b>
               <small>
                 Spotify account · {preview.accountLabel} · Preview valid for 5
                 minutes
@@ -346,14 +346,14 @@ export const SyncPanel = memo(function SyncPanel({
                     tracks · {entry.status}
                   </summary>
                   <small>
-                    Musync Favourites ·{" "}
+                    ulwimboSync Favourites ·{" "}
                     {entry.playlistId || "Playlist unconfirmed"}
                   </small>
                   {trackList(entry.ids)}
                   {entry.status === "applied" &&
                     (undo === entry.id ? (
                       <div className="syncLine">
-                        Remove these {entry.ids.length} tracks from Musync
+                        Remove these {entry.ids.length} tracks from ulwimboSync
                         Favourites? The playlist will remain.
                         <button disabled={!!busy} onClick={() => setUndo("")}>
                           Cancel
